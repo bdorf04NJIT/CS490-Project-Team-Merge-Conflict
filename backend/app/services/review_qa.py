@@ -50,6 +50,18 @@ rejects a missing/foreign target with NotFound, and ``qa_context_reviews`` carri
 ``owner_id``/``target_id`` filter in the SQL itself. There is no server-side "active
 target" state, so a previously selected target cannot leak into a later question — the
 target is read only from this request's URL on every call.
+
+Matching reviews (S3-014)
+-------------------------
+With the context strategy above there is no separate retrieval or ranking layer, so the
+"larger set of reviews relevant to an answer" is the set the model cites in its
+structured reply. After ``_parse_reply`` drops invented or out-of-context ids, each
+remaining id is resolved to the persisted Review row that was actually sent to the model
+and returned in ``matching_reviews`` (citation order). The records come from the same
+owner- and target-scoped query as the context, never from the model's text, so the UI
+can show real review text, rating, reviewer and date without trusting anything the model
+wrote. ``reviews_considered`` stays the size of the context, so the UI can say "N of M"
+and keep this set visibly separate from the complete review dataset.
 """
 
 import json
@@ -127,6 +139,17 @@ def _reviews_block(reviews, *, max_chars=None):
         )
     lines.append("</reviews>")
     return "\n".join(lines), sent_ids
+
+
+def _review_record(review):
+    """The persisted fields the UI needs to show one matching review (S3-014)."""
+    return {
+        "id": str(review.id),
+        "text": review.text,
+        "rating": review.rating,
+        "reviewer_name": review.reviewer_name,
+        "review_date": review.review_date,
+    }
 
 
 def _parse_reply(reply, sent_ids):
@@ -217,4 +240,10 @@ def answer_question(
     # The prompt instructs the model to return only a JSON object with these fields.
     # _parse_reply rejects malformed replies (503) and keeps only citations of reviews
     # that were actually supplied.
-    return _parse_reply(reply, sent_ids)
+    result = _parse_reply(reply, sent_ids)
+
+    # S3-014: resolve the validated citations to the persisted rows that were sent, so
+    # the user can inspect the full set of reviews this answer is based on.
+    by_id = {str(review.id): review for review in reviews}
+    result["matching_reviews"] = [_review_record(by_id[rid]) for rid in result["review_ids"]]
+    return result

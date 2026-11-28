@@ -64,6 +64,9 @@ every step, including Mac and Linux commands and common errors.
    customers complain about most?" ReviewLens answers only from this target's saved reviews
    and shows how many of them mention the answer (for example "3 of 15 reviews mention
    this").
+   - Select **View the N matching reviews** under a grounded answer to see every review it
+     cites, with rating, reviewer, and date. This is only the reviews behind that answer, not
+     the full dataset; the full list is under **Saved reviews**.
    - If the reviews don't talk about it (say, parking at night), the answer is labeled
      **Not covered by these reviews** instead of a guess.
    - If the question has nothing to do with the reviews (the weather, coding help, another
@@ -83,7 +86,9 @@ reads the same saved reviews, so the summary and answers describe the same revie
 Questions go to `POST /api/targets/<id>/questions`. The backend loads that target's reviews for the
 signed-in user, adds them to a system prompt that limits Gemini to those reviews, and sends
 the question. It sends at most the newest 200 reviews (about 120,000 characters) to stay
-inside the model's limits. The prompt lives in source control in
+inside the model's limits. The reply lists the ids of the reviews the answer cites
+(`review_ids`, keeping only ids that were actually sent) and the saved records for those ids
+(`matching_reviews`), so the UI never shows review text the model wrote itself. The prompt lives in source control in
 `backend/app/services/qa_prompt.py`. Details on both review sources are in
 [review ingestion](docs/review-ingestion-source.md).
 

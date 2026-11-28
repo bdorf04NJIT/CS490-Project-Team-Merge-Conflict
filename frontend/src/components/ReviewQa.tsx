@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { askQuestion, TargetError } from '../api/targets'
 import type { QaAnswer } from '../api/targets'
+import MatchingReviews from './MatchingReviews'
 
 type Props = { accessToken: string; targetId: string; targetName?: string }
 
@@ -130,6 +131,12 @@ function ReviewQaForContext({ accessToken, targetId, targetName }: Props) {
           {answer.status === 'answered' && answer.review_ids.length > 0 && (
             <p className="mt-3 text-xs text-slate-500">{evidenceLine(answer)}</p>
           )}
+          {answer.status === 'answered' && answer.matching_reviews?.length ? (
+            <MatchingReviews
+              reviews={answer.matching_reviews}
+              reviewsConsidered={answer.reviews_considered}
+            />
+          ) : null}
         </div>
       )}
 

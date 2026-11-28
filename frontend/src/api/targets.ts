@@ -335,6 +335,19 @@ export type QaAnswer = {
   review_ids: string[]
   /** How many reviews were supplied to the model as evidence. */
   reviews_considered?: number
+  /** S3-014: the persisted reviews behind `review_ids`, in citation order. */
+  matching_reviews?: Review[]
+}
+
+function isReview(value: unknown): value is Review {
+  const review = value as Partial<Review> | null
+  return (
+    typeof review?.id === 'string' &&
+    typeof review.text === 'string' &&
+    typeof review.rating === 'number' &&
+    (review.reviewer_name === null || typeof review.reviewer_name === 'string') &&
+    (review.review_date === null || typeof review.review_date === 'string')
+  )
 }
 
 const QA_MESSAGES: Record<number, string> = {
@@ -355,7 +368,9 @@ function isQaAnswer(body: unknown): body is QaAnswer {
     Array.isArray(answer.review_ids) &&
     answer.review_ids.every((id) => typeof id === 'string') &&
     (answer.reviews_considered === undefined ||
-      (Number.isInteger(answer.reviews_considered) && answer.reviews_considered >= 0))
+      (Number.isInteger(answer.reviews_considered) && answer.reviews_considered >= 0)) &&
+    (answer.matching_reviews === undefined ||
+      (Array.isArray(answer.matching_reviews) && answer.matching_reviews.every(isReview)))
   )
 }
 
