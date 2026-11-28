@@ -9,7 +9,7 @@ import math
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..models import AnalysisTarget, Review
+from ..models import AnalysisTarget, IngestionRun, Review
 from .review_storage import latest_run
 from .targets import find_owned_target
 
@@ -61,6 +61,14 @@ def summarize_reviews(engine, *, owner_id, target_id):
         rating_counts = session.execute(
             select(dataset.c.rating, func.count()).group_by(dataset.c.rating)
         ).all()
+        # S3-010: how many ingestions contributed to the current dataset. Failed runs
+        # save nothing, so only succeeded and partial runs count.
+        successful_runs = session.scalar(
+            select(func.count(IngestionRun.id)).where(
+                IngestionRun.target_id == target_id,
+                IngestionRun.status.in_(("succeeded", "partial")),
+            )
+        )
 
     distribution = {str(star): 0 for star in STAR_VALUES}
     for rating, rating_count in rating_counts:
@@ -73,4 +81,5 @@ def summarize_reviews(engine, *, owner_id, target_id):
         "average_rating": round(average, 2) if count else None,
         "rating_distribution": distribution,
         "latest_ingestion": latest_run(engine, owner_id=owner_id, target_id=target_id),
+        "successful_run_count": successful_runs,
     }

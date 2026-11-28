@@ -19,12 +19,17 @@ function plural(count: number, word: string) {
 function refreshMessage(response: IngestionRequest) {
   const added = response.imported_count ?? 0
   const already = response.already_saved_count ?? 0
+  const updated = response.updated_count ?? 0
   return [
     added === 0
       ? 'Refresh complete. No new reviews found.'
       : `Refresh complete. Added ${plural(added, 'new review')}.`,
     already > 0
       ? `${plural(already, 'review')} ${already === 1 ? 'was' : 'were'} already saved.`
+      : '',
+    // S3-010: already-saved reviews whose text, rating or details changed at the source.
+    updated > 0
+      ? `${plural(updated, 'saved review')} ${updated === 1 ? 'was' : 'were'} updated with changes from the source.`
       : '',
     skippedSentence(response.skipped_count ?? 0, response.skip_reasons),
     response.review_count != null
