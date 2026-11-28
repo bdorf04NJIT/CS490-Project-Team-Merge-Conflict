@@ -244,6 +244,8 @@ export type IngestionRequest = {
   // S3-009: reviews the run received that were already saved, and the dataset size after.
   already_saved_count?: number
   review_count?: number
+  // S3-010: saved reviews updated in place because the source's values changed.
+  updated_count?: number
 }
 
 const INGEST_MESSAGES: Record<number, string> = {
@@ -281,6 +283,8 @@ export type ReviewSummary = {
   review_count: number
   average_rating: number | null
   rating_distribution: Record<(typeof STAR_VALUES)[number], number>
+  // S3-010: succeeded or partial ingestions that make up the current dataset.
+  successful_run_count?: number
 }
 
 const SUMMARY_FALLBACK = 'Unable to load the review summary right now. Please try again.'
