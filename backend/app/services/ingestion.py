@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from ..adapters.review_source_csv import MAX_CSV_BYTES, SourceFormatError, parse_review_csv
 from ..adapters.serpapi_source import SerpApiGoogleMapsSource
 from ..adapters.short_maps_links import ShortMapsLinkError, resolve_short_maps_link
-from ..errors import IngestionFailed, IngestionUnavailable, ValidationError
+from ..errors import AppError, IngestionFailed, IngestionUnavailable, ValidationError
 from .review_normalization import normalize_reviews
 from .review_storage import count_reviews, persist_reviews, record_failed_run
 from .targets import find_owned_target, source_url_error
@@ -16,6 +16,26 @@ from .targets import find_owned_target, source_url_error
 logger = logging.getLogger(__name__)
 
 SOURCE_MESSAGE = "This target needs a valid Google Maps URL before reviews can be ingested."
+# S3-012: safe, user-facing messages for failures nobody anticipated. The real cause is
+# logged; provider details and stack traces never reach the user or the database.
+FETCH_FAILED_MESSAGE = (
+    "Reviews couldn't be fetched from the source right now. Please try again later."
+)
+PROCESS_FAILED_MESSAGE = "The source returned review data that couldn't be processed."
+SAVE_FAILED_MESSAGE = "The fetched reviews couldn't be saved. Please try again."
+
+
+def _record_failure(engine, **run):
+    """Record a failed ingestion attempt without letting the bookkeeping hide the failure.
+
+    S3-012: a failed refresh is recorded as its own run and never touches saved reviews.
+    If recording it fails too (for example, the database is unreachable), log that and
+    let the caller raise the original, meaningful error instead.
+    """
+    try:
+        record_failed_run(engine, **run)
+    except Exception:
+        logger.exception("Could not record failed ingestion for target %s", run.get("target_id"))
 
 
 def _ensure_owner(engine, owner_id, target_id):
@@ -25,30 +45,49 @@ def _ensure_owner(engine, owner_id, target_id):
 
 
 def _complete_batch(engine, *, owner_id, target_id, batch):
-    normalized = normalize_reviews(batch.rows)
-    if not normalized.reviews:
+    failed = {"owner_id": owner_id, "target_id": target_id, "source_kind": batch.source_kind}
+    try:
+        normalized = normalize_reviews(batch.rows)
+        reviews = [asdict(review) for review in normalized.reviews]
+    except Exception:
+        logger.exception("Could not normalize reviews for target %s", target_id)
+        _record_failure(engine, **failed, message=PROCESS_FAILED_MESSAGE)
+        raise IngestionFailed(PROCESS_FAILED_MESSAGE) from None
+    if not reviews:
+        # S3-012: an empty result never replaces or clears the existing dataset.
         message = "No usable written reviews with ratings from 1 to 5 were found."
-        record_failed_run(
+        _record_failure(
             engine,
-            owner_id=owner_id,
-            target_id=target_id,
-            source_kind=batch.source_kind,
+            **failed,
             message=message,
             total_count=normalized.total_count,
             skipped_count=normalized.skipped_count,
             skip_reasons=normalized.skip_reasons,
         )
         raise IngestionFailed(message)
-    run = persist_reviews(
-        engine,
-        owner_id=owner_id,
-        target_id=target_id,
-        source_kind=batch.source_kind,
-        reviews=[asdict(review) for review in normalized.reviews],
-        skipped_count=normalized.skipped_count,
-        skip_reasons=normalized.skip_reasons,
-    )
-    return run
+    try:
+        # One transaction: either the whole run and its new reviews are saved, or nothing
+        # is, so a failure part-way through can never leave a partial accidental result.
+        return persist_reviews(
+            engine,
+            **failed,
+            reviews=reviews,
+            skipped_count=normalized.skipped_count,
+            skip_reasons=normalized.skip_reasons,
+        )
+    except AppError:
+        raise
+    except Exception:
+        logger.exception("Could not save reviews for target %s", target_id)
+        _record_failure(
+            engine,
+            **failed,
+            message=SAVE_FAILED_MESSAGE,
+            total_count=normalized.total_count,
+            skipped_count=normalized.skipped_count,
+            skip_reasons=normalized.skip_reasons,
+        )
+        raise IngestionUnavailable(SAVE_FAILED_MESSAGE) from None
 
 
 def start_ingestion(engine, review_source, *, owner_id, target_id, payload):
@@ -77,7 +116,7 @@ def start_ingestion(engine, review_source, *, owner_id, target_id, payload):
         batch = review_source.submit(target_id=target_id, source_url=source_url)
     except (IngestionUnavailable, ValidationError) as exc:
         # Store a safe, user-facing error; provider keys and stack traces never enter DB.
-        record_failed_run(
+        _record_failure(
             engine,
             owner_id=owner_id,
             target_id=target_id,
@@ -85,6 +124,20 @@ def start_ingestion(engine, review_source, *, owner_id, target_id, payload):
             message=str(exc),
         )
         raise
+    except AppError:
+        raise
+    except Exception:
+        # S3-012: an unexpected provider failure is still a recorded, user-facing failure
+        # rather than a bare 500, and it leaves the existing dataset untouched.
+        logger.exception("Review source failed for target %s", target_id)
+        _record_failure(
+            engine,
+            owner_id=owner_id,
+            target_id=target_id,
+            source_kind="serpapi_google_maps",
+            message=FETCH_FAILED_MESSAGE,
+        )
+        raise IngestionUnavailable(FETCH_FAILED_MESSAGE) from None
     if batch is None:
         return {"target_id": target_id, "status": "accepted"}
     run = _complete_batch(engine, owner_id=owner_id, target_id=target_id, batch=batch)
@@ -113,7 +166,7 @@ def import_supplied_reviews(engine, *, owner_id, target_id, upload):
         batch = parse_review_csv(data)
     except (SourceFormatError, OSError) as exc:
         message = str(exc) if isinstance(exc, SourceFormatError) else "The CSV could not be read."
-        record_failed_run(
+        _record_failure(
             engine,
             owner_id=owner_id,
             target_id=target_id,
