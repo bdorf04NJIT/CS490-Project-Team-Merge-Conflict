@@ -133,4 +133,8 @@ test('a failed refresh tells the user their current reviews are unchanged', asyn
   const alert = await screen.findByText(/Your current 50 reviews are unchanged\./)
   expect(alert.getAttribute('role')).toBe('alert')
   expect(alert.textContent).toContain("isn't available right now")
+  // S3-012: after reloading the recorded failure, the status still says the old data is current.
+  expect(
+    await screen.findByText(/Your previously saved 50 reviews are unchanged and still current\./),
+  ).toBeTruthy()
 })
