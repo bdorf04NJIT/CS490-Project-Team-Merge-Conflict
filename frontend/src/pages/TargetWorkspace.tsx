@@ -269,7 +269,7 @@ export default function TargetWorkspace({
             <div>
               <dt className="font-medium text-slate-700">Ingestion status</dt>
               <dd>
-                <IngestionStatus ingestion={ingestion} />
+                <IngestionStatus ingestion={ingestion} reviewCount={reviewCount} />
               </dd>
             </div>
           </dl>
