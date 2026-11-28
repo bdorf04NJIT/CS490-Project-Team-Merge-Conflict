@@ -178,6 +178,15 @@ def test_answer_question_returns_parsed_reply_and_passes_reviews_to_model(engine
         "answer": "Good coffee.",
         "review_ids": ["r1"],
         "reviews_considered": 2,
+        "matching_reviews": [
+            {
+                "id": "r1",
+                "text": "Good coffee",
+                "rating": 5,
+                "reviewer_name": None,
+                "review_date": None,
+            }
+        ],
     }
     # The model received the question and a reviews block built from persisted reviews.
     assert len(gemini.calls) == 1
@@ -308,6 +317,7 @@ def test_owner_can_ask_a_question_over_api(qa_client, auth_header):
         "answer": "Mixed.",
         "review_ids": [],
         "reviews_considered": 2,
+        "matching_reviews": [],
     }
 
 
@@ -574,6 +584,7 @@ def test_controlled_insufficient_evidence_reply_is_passed_through(engine):
         "answer": "The reviews do not say.",
         "review_ids": [],
         "reviews_considered": 1,
+        "matching_reviews": [],
     }
 
 
@@ -644,6 +655,10 @@ def test_supported_answer_cites_the_reviews_it_is_based_on(engine):
         "answer": "Two reviewers complain about slow service.",
         "review_ids": ["slow-1", "slow-2"],
         "reviews_considered": 5,
+        "matching_reviews": [
+            {**PIO_PIO_REVIEWS[0], "reviewer_name": None, "review_date": None},
+            {**PIO_PIO_REVIEWS[1], "reviewer_name": None, "review_date": None},
+        ],
     }
     # Every review in the dataset was supplied as evidence, so the model saw them all.
     user_content = gemini.calls[0]["user_content"]
@@ -785,6 +800,7 @@ def test_unmentioned_topic_returns_insufficient_evidence(engine):
         "answer": "The reviews do not mention the parking lot.",
         "review_ids": [],
         "reviews_considered": 5,
+        "matching_reviews": [],
     }
     # The model was still given every review to look through before saying so.
     assert gemini.calls[0]["user_content"].count("<review ") == 5
