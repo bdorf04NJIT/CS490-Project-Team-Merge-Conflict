@@ -32,6 +32,12 @@ Review identity is decided in this order:
 
 Known limitation: if a review has no source id and its reviewer later edits its text, rating, or date, the edited review has a new fingerprint and is stored as a new review. Prefer sources that provide stable ids.
 
+### The current dataset after a refresh (S3-010)
+
+After a successful refresh, the current dataset is the deduplicated union of the reviews already saved and the reviews just fetched. It is what the summary, review browsing, Q&A, and export all read. When a fetched review matches a saved review under the identity rules above, the saved row is updated in place with the source's changed values (`text`, `rating`, `reviewer_name`, `review_date`, `review_url`, `source_name`). That is how an edited review with a stable id shows its new text and rating. A value the source no longer sends is kept as saved, so a sparser response never erases metadata. The review's identity (its id, target, the run that first collected it, and `source_review_id`) never changes. Saved reviews that a partial or throttled response leaves out stay in the current dataset.
+
+Each refresh returns `updated_count` and records it in the run's `message`. It is not a stored column, because `init-db` cannot add columns to existing tables. The summary returns `successful_run_count`, and the workspace states that the current dataset is every unique review collected across that many successful ingestions. Automated coverage is in `backend/tests/test_refresh_current_dataset.py`.
+
 Identity is scoped to one analysis target. The same review in two different targets is stored once in each target. While it checks for duplicates and inserts reviews, `persist_reviews` locks the target row (`SELECT ... FOR UPDATE`) in the same transaction. Two simultaneous refreshes of one target therefore run one after the other and cannot both insert the same review. No schema change is needed, so `init-db` does not have to be re-run. Automated coverage is in `backend/tests/test_review_deduplication.py`.
 
 ## Security / deployment
