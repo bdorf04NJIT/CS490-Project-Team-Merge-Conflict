@@ -7,16 +7,40 @@ attempt is recorded as its own failed run and the user gets a meaningful, safe e
 The provider is a scripted fake, so no test calls SerpApi.
 """
 
+from datetime import datetime, timedelta
+
 import pytest
 from sqlalchemy import event, func, select
 from sqlalchemy.orm import Session
 
+from app import models
 from app.adapters.review_source_csv import RawReviewBatch
 from app.errors import IngestionUnavailable
 from app.models import IngestionRun, Review
 from app.services import ingestion
 
 SOURCE_URL = "https://www.google.com/maps/place/Coffee+Shop"
+
+
+@pytest.fixture(autouse=True)
+def distinct_run_times(monkeypatch):
+    """Give every timestamp a strictly later value than the one before it.
+
+    The Windows clock ticks about every 15 ms, so a refresh that fails fast can get the
+    same `started_at` as the run before it, and "latest run" then depends on random ids.
+    """
+    last = [datetime.min]
+
+    class StrictlyIncreasingClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            now = datetime.now(tz)
+            if last[0] != datetime.min and now <= last[0]:
+                now = last[0] + timedelta(microseconds=1)
+            last[0] = now
+            return now
+
+    monkeypatch.setattr(models, "datetime", StrictlyIncreasingClock)
 
 
 class ScriptedProvider:
@@ -118,6 +142,22 @@ def test_unexpected_provider_error_is_recorded_as_a_meaningful_failure(client, a
     assert_dataset_unchanged(client, auth_header, target_id)
     # The internal cause never reaches the stored run either.
     assert runs(client, target_id)[-1] == ("failed", 0, ingestion.FETCH_FAILED_MESSAGE)
+
+
+def test_unprocessable_provider_data_is_recorded_as_a_failure(client, auth_header, monkeypatch):
+    target_id = make_target(client, auth_header)
+    client.application.extensions["review_source"] = ScriptedProvider(["g1", "g2"], ["g3"])
+    assert refresh(client, auth_header, target_id).status_code == 202
+
+    def broken_normalize(rows):
+        raise TypeError("unexpected row shape")
+
+    monkeypatch.setattr(ingestion, "normalize_reviews", broken_normalize)
+    response = refresh(client, auth_header, target_id)
+
+    assert response.status_code == 422
+    assert response.get_json()["error"]["message"] == ingestion.PROCESS_FAILED_MESSAGE
+    assert_dataset_unchanged(client, auth_header, target_id)
 
 
 def test_database_failure_mid_save_leaves_no_partial_result(client, auth_header):
