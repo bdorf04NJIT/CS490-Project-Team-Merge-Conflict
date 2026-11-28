@@ -98,6 +98,8 @@ def start_ingestion(engine, review_source, *, owner_id, target_id, payload):
         # S3-009: a refresh merges into the existing dataset, so report what was already
         # there and how big the current dataset is now.
         "already_saved_count": run["already_saved_count"],
+        # S3-010: saved reviews whose source values changed and were updated in place.
+        "updated_count": run.get("updated_count", 0),
         "review_count": count_reviews(engine, owner_id=owner_id, target_id=target_id),
     }
 

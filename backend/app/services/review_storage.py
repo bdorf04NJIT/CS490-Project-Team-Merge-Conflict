@@ -21,6 +21,17 @@ def _owned_target(session, *, target_id, owner_id, lock=False):
     return target
 
 
+# Review columns that decide identity: the source id, plus the fingerprint's inputs.
+IDENTITY_FIELDS = (
+    "source_review_id",
+    "source_name",
+    "reviewer_name",
+    "review_date",
+    "rating",
+    "text",
+)
+
+
 class _ReviewIdentities:
     """The source reviews a target already holds, for duplicate detection (S3-011).
 
@@ -35,8 +46,31 @@ class _ReviewIdentities:
         self.ids = set()
         self.all_fingerprints = set()
         self.idless_fingerprints = set()
-        for review in stored:
-            self._remember(review)
+        # S3-010: the saved Review row behind each identity, so a refetched review can
+        # update the row it matched. Only rows saved before this refresh are kept here.
+        self.saved_by_id = {}
+        self.saved_by_fingerprint = {}
+        self.saved_idless_by_fingerprint = {}
+        for row in stored:
+            fields = {name: getattr(row, name) for name in IDENTITY_FIELDS}
+            self._remember(fields)
+            fingerprint = review_fingerprint(fields)
+            self.saved_by_fingerprint.setdefault(fingerprint, row)
+            if fields["source_review_id"] is None:
+                self.saved_idless_by_fingerprint.setdefault(fingerprint, row)
+            else:
+                self.saved_by_id[fields["source_review_id"]] = row
+
+    def saved_match(self, review):
+        """The saved row `review` duplicates, using the same rules as `add_if_new`.
+
+        None when the review only repeats another review from the same batch.
+        """
+        review_id = review.get("source_review_id")
+        fingerprint = review_fingerprint(review)
+        if review_id is None:
+            return self.saved_by_fingerprint.get(fingerprint)
+        return self.saved_by_id.get(review_id) or self.saved_idless_by_fingerprint.get(fingerprint)
 
     def _remember(self, review):
         review_id = review.get("source_review_id")
@@ -91,7 +125,14 @@ def _reason_rows(skip_reasons):
 def persist_reviews(
     engine, *, owner_id, target_id, reviews, skipped_count, source_kind, skip_reasons=None
 ):
-    """Commit run and normalized reviews as one transaction; never replace old reviews."""
+    """Commit run and normalized reviews as one transaction; never replace old reviews.
+
+    S3-010: the current dataset after a refresh is the deduplicated union of the reviews
+    already saved and the reviews just fetched. A fetched review that matches a saved
+    review (S3-011's identity rules) is not saved again; instead the saved row takes the
+    source's updated values, such as an edited text or rating. Saved reviews the
+    response left out stay current, because a provider response may be partial.
+    """
     if not reviews:
         raise ValueError("No valid reviews to persist")
     with Session(engine) as session, session.begin():
@@ -99,19 +140,22 @@ def persist_reviews(
         # otherwise both could read the same stored identities and insert the same review.
         _owned_target(session, target_id=target_id, owner_id=owner_id, lock=True)
         identities = _ReviewIdentities(
-            session.execute(
-                select(
-                    Review.source_review_id,
-                    Review.source_name,
-                    Review.reviewer_name,
-                    Review.review_date,
-                    Review.rating,
-                    Review.text,
-                ).where(Review.target_id == target_id)
-            ).mappings()
+            session.scalars(select(Review).where(Review.target_id == target_id))
         )
         # Re-ingesting a target must not save the same source review twice (S3-011).
-        new_reviews = [review for review in reviews if identities.add_if_new(review)]
+        new_reviews = []
+        updated_count = 0
+        reconciled = set()
+        for review in reviews:
+            if identities.add_if_new(review):
+                new_reviews.append(review)
+                continue
+            # S3-010: update the saved review it matched. If the same review appears
+            # twice in one response, the first copy is the one applied.
+            row = identities.saved_match(review)
+            if row is not None and row.id not in reconciled:
+                reconciled.add(row.id)
+                updated_count += _reconcile(row, review)
         already_saved = len(reviews) - len(new_reviews)
         if skipped_count:
             message = "Import completed with skipped reviews."
@@ -119,6 +163,8 @@ def persist_reviews(
             message = f"Import succeeded. {already_saved} reviews were already saved."
         else:
             message = "Import succeeded."
+        if updated_count:
+            message += f" {updated_count} saved reviews were updated from the source."
         run = IngestionRun(
             target_id=target_id,
             source_kind=source_kind,
@@ -134,7 +180,29 @@ def persist_reviews(
         for review in new_reviews:
             session.add(Review(target_id=target_id, ingestion_run_id=run.id, **review))
         session.flush()
-        return _run_output(run)
+        # Not a stored column (init-db cannot add columns to an existing table); the
+        # count is returned with this run and recorded in its message.
+        return {**_run_output(run), "updated_count": updated_count}
+
+
+# Source fields a refresh may update on a saved review. Identity (id, target, the run
+# that first collected it, source_review_id) never changes.
+RECONCILED_FIELDS = ("text", "rating", "reviewer_name", "review_date", "review_url", "source_name")
+
+
+def _reconcile(row, fetched):
+    """Copy changed source values from a fetched review onto its saved row.
+
+    Returns 1 if anything changed, else 0. A value the source no longer sends (None) is
+    left as saved, so a sparser response never erases metadata.
+    """
+    changed = False
+    for field in RECONCILED_FIELDS:
+        value = fetched.get(field)
+        if value is not None and getattr(row, field) != value:
+            setattr(row, field, value)
+            changed = True
+    return int(changed)
 
 
 def record_failed_run(
