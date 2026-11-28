@@ -251,7 +251,8 @@ describe('TargetWorkspace', () => {
     expect(screen.getByText('Last ingestion succeeded')).toBeTruthy()
     // (5) ingestion summary
     expect(await screen.findByRole('heading', { name: 'Review summary' })).toBeTruthy()
-    expect(screen.getByText('3.67')).toBeTruthy()
+    // The heading also shows while the summary loads, so wait for the value itself.
+    expect(await screen.findByText('3.67')).toBeTruthy()
     // (4) current persisted review dataset
     expect(await screen.findByText('Great coffee')).toBeTruthy()
   })
