@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { listReviews, TargetError } from '../api/targets'
 import type { Review } from '../api/targets'
+import Stars from './Stars'
 
 type Props = { accessToken: string; targetId: string; refreshKey: number }
 type Result = { key: string; reviews: Review[]; error: string }
@@ -8,16 +9,6 @@ type Result = { key: string; reviews: Review[]; error: string }
 const PREVIEW = 5
 // The backend returns at most 100 reviews per request.
 const PAGE_LIMIT = 100
-
-function Stars({ rating }: { rating: number }) {
-  const filled = Math.max(0, Math.min(5, Math.round(rating)))
-  return (
-    <span role="img" aria-label={`${rating} out of 5 stars`} className="text-amber-500">
-      {'★'.repeat(filled)}
-      <span className="text-slate-300">{'★'.repeat(5 - filled)}</span>
-    </span>
-  )
-}
 
 export default function ReviewList({ accessToken, targetId, refreshKey }: Props) {
   const [result, setResult] = useState<Result | null>(null)

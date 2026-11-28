@@ -188,3 +188,107 @@ test('does not label a supported answer as not covered', async () => {
   expect(await screen.findByText('1 of 5 reviews mentions this.')).toBeTruthy()
   expect(screen.queryByText('Not covered by these reviews')).toBeNull()
 })
+
+// --- S3-014: view the reviews an answer is based on ------------------------------------
+
+const MATCHING = [
+  {
+    id: 'a',
+    text: 'We waited 40 minutes.',
+    rating: 2,
+    reviewer_name: 'Ana',
+    review_date: '2026-10-01T00:00:00Z',
+  },
+  { id: 'b', text: 'Service was so slow.', rating: 1, reviewer_name: null, review_date: null },
+]
+
+test('lets the user open the reviews an answer is based on', async () => {
+  const body = {
+    status: 'answered',
+    answer: 'Slow service is the top complaint.',
+    review_ids: ['a', 'b'],
+    reviews_considered: 50,
+    matching_reviews: MATCHING,
+  }
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(200, body)))
+  render(<ReviewQa accessToken="tok" targetId="t1" />)
+
+  await ask('What do people complain about?')
+
+  const toggle = await screen.findByRole('button', { name: 'View the 2 matching reviews' })
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  expect(screen.queryByText('We waited 40 minutes.')).toBeNull()
+
+  await userEvent.click(toggle)
+
+  expect(toggle.getAttribute('aria-expanded')).toBe('true')
+  const panel = screen.getByRole('region', { name: 'Reviews this answer is based on (2)' })
+  expect(panel.textContent).toContain('We waited 40 minutes.')
+  expect(panel.textContent).toContain('Ana')
+  expect(panel.textContent).toContain('2026-10-01')
+  expect(panel.textContent).toContain('Service was so slow.')
+  expect(screen.getByRole('img', { name: '2 out of 5 stars' })).toBeTruthy()
+  // Clearly distinguished from the complete review dataset.
+  expect(panel.textContent).toContain('out of the 50 it read')
+  expect(panel.textContent).toContain('This is not the complete review dataset')
+
+  await userEvent.click(screen.getByRole('button', { name: 'Hide matching reviews' }))
+  expect(screen.queryByText('We waited 40 minutes.')).toBeNull()
+})
+
+test('uses singular wording for one matching review', async () => {
+  const body = {
+    status: 'answered',
+    answer: 'One reviewer mentions the wait.',
+    review_ids: ['a'],
+    reviews_considered: 3,
+    matching_reviews: [MATCHING[0]],
+  }
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(200, body)))
+  render(<ReviewQa accessToken="tok" targetId="t1" />)
+
+  await ask('Wait times?')
+
+  await userEvent.click(await screen.findByRole('button', { name: 'View the 1 matching review' }))
+  expect(screen.getByRole('region', { name: 'Reviews this answer is based on (1)' })).toBeTruthy()
+})
+
+test.each([
+  ['insufficient_evidence', 'The reviews do not mention parking.'],
+  ['out_of_scope', 'I can only answer questions about these reviews.'],
+])('offers no matching reviews for a %s answer', async (status, answer) => {
+  const body = { status, answer, review_ids: [], matching_reviews: [] }
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(200, body)))
+  render(<ReviewQa accessToken="tok" targetId="t1" />)
+
+  await ask('Parking?')
+
+  expect(await screen.findByText(answer)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /matching review/ })).toBeNull()
+})
+
+test('offers no matching reviews when the backend sends none', async () => {
+  const body = { status: 'answered', answer: 'Slow.', review_ids: ['a'], reviews_considered: 5 }
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(200, body)))
+  render(<ReviewQa accessToken="tok" targetId="t1" />)
+
+  await ask('Service?')
+
+  expect(await screen.findByText('Slow.')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /matching review/ })).toBeNull()
+})
+
+test('rejects an answer with malformed matching reviews', async () => {
+  const body = {
+    status: 'answered',
+    answer: 'Slow.',
+    review_ids: ['a'],
+    matching_reviews: [{ id: 'a', text: 'Slow.' }],
+  }
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(200, body)))
+  render(<ReviewQa accessToken="tok" targetId="t1" />)
+
+  await ask('Service?')
+
+  expect((await screen.findByRole('alert')).textContent).toContain('Unable to answer')
+})
