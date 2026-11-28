@@ -1,6 +1,8 @@
 """Canonical Review representation shared by the ingestion and persistence layers."""
 
+import hashlib
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 
@@ -89,6 +91,33 @@ def classify_review(row):
         source_name=_optional(_first(row, ("source", "source_name")), 100),
     )
     return review, None
+
+
+def _fingerprint_part(value):
+    """Case-fold and collapse whitespace so cosmetic differences don't change identity."""
+    if value is None:
+        return ""
+    return " ".join(str(value).split()).casefold()
+
+
+def review_fingerprint(review):
+    """Deterministic identity for a review that has no stable source identifier (S3-011).
+
+    Built only from attributes a source repeats unchanged on every fetch: reviewer,
+    review date, rating, text, and source name. `review` may be a NormalizedReview,
+    a mapping of its fields, or a Review row. See docs/review-ingestion-source.md.
+    """
+    get = review.get if isinstance(review, Mapping) else lambda name: getattr(review, name, None)
+    rating = get("rating")
+    parts = [
+        _fingerprint_part(get("source_name")),
+        _fingerprint_part(get("reviewer_name")),
+        _fingerprint_part(get("review_date")),
+        "" if rating is None else f"{float(rating):g}",
+        _fingerprint_part(get("text")),
+    ]
+    # A unit separator cannot appear in the normalized parts, so fields can't run together.
+    return hashlib.sha256("\x1f".join(parts).encode("utf-8")).hexdigest()
 
 
 def normalize_review(row):

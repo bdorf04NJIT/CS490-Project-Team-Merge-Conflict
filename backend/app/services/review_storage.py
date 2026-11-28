@@ -5,17 +5,59 @@ from sqlalchemy.orm import Session
 
 from ..errors import NotFound
 from ..models import AnalysisTarget, IngestionRun, IngestionRunSkipReason, Review
+from .review_normalization import review_fingerprint
 
 
-def _owned_target(session, *, target_id, owner_id):
-    target = session.scalar(
-        select(AnalysisTarget).where(
-            AnalysisTarget.id == target_id, AnalysisTarget.owner_id == owner_id
-        )
+def _owned_target(session, *, target_id, owner_id, lock=False):
+    query = select(AnalysisTarget).where(
+        AnalysisTarget.id == target_id, AnalysisTarget.owner_id == owner_id
     )
+    if lock:
+        # Postgres: SELECT ... FOR UPDATE. SQLite (tests) has no row locks and ignores it.
+        query = query.with_for_update()
+    target = session.scalar(query)
     if target is None:
         raise NotFound("We couldn't find that analysis target.")
     return target
+
+
+class _ReviewIdentities:
+    """The source reviews a target already holds, for duplicate detection (S3-011).
+
+    A review with a stable `source_review_id` is identified by that id. A review without
+    one is identified by `review_fingerprint`. The fingerprint also links the two
+    strategies, so a review first saved without an id (e.g. a CSV row) still matches the
+    same review later returned with one, and vice versa. Two reviews that both carry ids
+    are only ever compared by id, so distinct provider reviews are never merged.
+    """
+
+    def __init__(self, stored):
+        self.ids = set()
+        self.all_fingerprints = set()
+        self.idless_fingerprints = set()
+        for review in stored:
+            self._remember(review)
+
+    def _remember(self, review):
+        review_id = review.get("source_review_id")
+        fingerprint = review_fingerprint(review)
+        self.all_fingerprints.add(fingerprint)
+        if review_id is None:
+            self.idless_fingerprints.add(fingerprint)
+        else:
+            self.ids.add(review_id)
+
+    def add_if_new(self, review):
+        """Return True and remember `review` unless it matches one already held."""
+        review_id = review.get("source_review_id")
+        fingerprint = review_fingerprint(review)
+        if review_id is None:
+            duplicate = fingerprint in self.all_fingerprints
+        else:
+            duplicate = review_id in self.ids or fingerprint in self.idless_fingerprints
+        if not duplicate:
+            self._remember(review)
+        return not duplicate
 
 
 def _run_output(run):
@@ -53,23 +95,23 @@ def persist_reviews(
     if not reviews:
         raise ValueError("No valid reviews to persist")
     with Session(engine) as session, session.begin():
-        _owned_target(session, target_id=target_id, owner_id=owner_id)
-        # Re-ingesting a target must not save the same provider review twice.
-        seen = set(
-            session.scalars(
-                select(Review.source_review_id).where(
-                    Review.target_id == target_id, Review.source_review_id.is_not(None)
-                )
-            )
+        # Lock the target row so concurrent refreshes of one target run one at a time;
+        # otherwise both could read the same stored identities and insert the same review.
+        _owned_target(session, target_id=target_id, owner_id=owner_id, lock=True)
+        identities = _ReviewIdentities(
+            session.execute(
+                select(
+                    Review.source_review_id,
+                    Review.source_name,
+                    Review.reviewer_name,
+                    Review.review_date,
+                    Review.rating,
+                    Review.text,
+                ).where(Review.target_id == target_id)
+            ).mappings()
         )
-        new_reviews = []
-        for review in reviews:
-            review_id = review.get("source_review_id")
-            if review_id is not None:
-                if review_id in seen:
-                    continue
-                seen.add(review_id)
-            new_reviews.append(review)
+        # Re-ingesting a target must not save the same source review twice (S3-011).
+        new_reviews = [review for review in reviews if identities.add_if_new(review)]
         already_saved = len(reviews) - len(new_reviews)
         if skipped_count:
             message = "Import completed with skipped reviews."
