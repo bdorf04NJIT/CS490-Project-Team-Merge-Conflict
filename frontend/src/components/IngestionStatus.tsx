@@ -1,7 +1,8 @@
 import type { IngestionState } from '../api/targets'
 import { skippedSentence } from '../lib/skipReasons'
 
-type Props = { ingestion: IngestionState | null }
+// `reviewCount` is the size of the current saved dataset, when the caller knows it.
+type Props = { ingestion: IngestionState | null; reviewCount?: number }
 
 // Ingestion runs synchronously, so a persisted run is always finished: it either
 // succeeded, partially succeeded (some records skipped) or failed.
@@ -31,7 +32,7 @@ function plural(n: number, word: string) {
   return `${n} ${word}${n === 1 ? '' : 's'}`
 }
 
-function details(ingestion: IngestionState): string | null {
+function details(ingestion: IngestionState, reviewCount?: number): string | null {
   const imported = count(ingestion.imported_count)
   const skipped = count(ingestion.skipped_count)
   const total = count(ingestion.total_count)
@@ -40,7 +41,15 @@ function details(ingestion: IngestionState): string | null {
   if (ingestion.status === 'failed') {
     // The backend only stores safe, user-facing failure messages.
     const reason = ingestion.message?.trim()
-    return [reason, skippedNote, 'No reviews were added by this attempt.'].filter(Boolean).join(' ')
+    // S3-012: a failed refresh never replaces saved reviews, so reassure the user that
+    // the last successful dataset is still the one in use.
+    const kept = count(reviewCount)
+    const preserved = kept
+      ? `Your previously saved ${plural(kept, 'review')} ${kept === 1 ? 'is' : 'are'} unchanged and still current.`
+      : null
+    return [reason, skippedNote, 'No reviews were added by this attempt.', preserved]
+      .filter(Boolean)
+      .join(' ')
   }
   if (imported === null) return null
   // imported_count excludes reviews that were already saved by an earlier run.
@@ -61,7 +70,7 @@ function completedAt(value: unknown) {
 
 // Shows the result of the target's most recent persisted ingestion run. It reflects
 // stored run state rather than guessing from whether any reviews exist.
-export default function IngestionStatus({ ingestion }: Props) {
+export default function IngestionStatus({ ingestion, reviewCount }: Props) {
   if (!ingestion) {
     return (
       <p className="mt-0.5 text-slate-600">
@@ -70,7 +79,7 @@ export default function IngestionStatus({ ingestion }: Props) {
     )
   }
   const known = STATES[ingestion.status]
-  const text = details(ingestion)
+  const text = details(ingestion, reviewCount)
   return (
     <div
       data-status={ingestion.status}

@@ -88,6 +88,23 @@ describe('IngestionStatus', () => {
     expect(container.querySelector('time')).toBeNull()
   })
 
+  it('says the previously saved reviews are still current after a failed refresh', () => {
+    const run = { status: 'failed', message: 'Review ingestion is unavailable.' }
+    const { box, text } = shown(
+      render(<IngestionStatus ingestion={run} reviewCount={50} />).container,
+    )
+    expect(box.getAttribute('data-status')).toBe('failed')
+    expect(text).toContain('No reviews were added by this attempt.')
+    expect(text).toContain('Your previously saved 50 reviews are unchanged and still current.')
+  })
+
+  it('does not claim saved reviews exist when a failed first ingestion left none', () => {
+    const { text } = shown(
+      render(<IngestionStatus ingestion={{ status: 'failed' }} reviewCount={0} />).container,
+    )
+    expect(text).not.toContain('previously saved')
+  })
+
   it('ignores malformed counts and dates instead of showing them', () => {
     const run = {
       status: 'partial',

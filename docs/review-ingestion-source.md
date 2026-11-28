@@ -20,6 +20,16 @@ Each skipped record is assigned exactly one user-facing reason category. Raw par
 
 Per-category counts are stored in `ingestion_run_skip_reasons` and returned on every run as `skip_reasons`, e.g. `{"missing_text": 2, "invalid_rating": 1}`. They always sum to `skipped_count`. A run where every record was rejected is `failed`, but it still keeps its `total_count`, `skipped_count`, and `skip_reasons`. The workspace shows the breakdown and states that skipped records are not included in the review dataset. Skipped records are never persisted, so they are never counted by the summary or used by Q&A.
 
+### Failed refreshes keep the last known-good dataset (S3-012)
+
+The current review dataset is every review saved by an earlier successful run. A refresh only adds to it and never deletes or replaces reviews, so a failed refresh cannot change it. The rules for each kind of failure:
+
+- **Provider unavailable or unexpected provider error.** No reviews are fetched. A `failed` run is recorded with a safe message, and the user gets `503 INGESTION_UNAVAILABLE`. Unexpected exceptions are logged on the server. They do not reach the user or the stored run, and they never surface as a bare 500.
+- **Empty or entirely unusable result.** Nothing is saved. A `failed` run is recorded with its counts and skip reasons, and the user gets `422 INGESTION_FAILED`.
+- **Database error while saving.** `persist_reviews` writes the run and its new reviews in a single transaction, so the whole attempt rolls back and no partial result remains. Afterwards a separate `failed` run is recorded, and the user gets `503`.
+- **Recording the failed run also fails** (for example, the database is unreachable). That failure is logged, and the user still gets the original, meaningful error.
+
+The workspace marks the last ingestion as failed and adds a note: "Your previously saved N reviews are unchanged and still current." The summary, review list and Q&A keep using the preserved dataset, and the next successful refresh builds on it. Automated coverage is in `backend/tests/test_refresh_failure.py`.
 ### Duplicate reviews during re-ingestion (S3-011)
 
 Refreshing an analysis merges newly fetched reviews into the target's existing dataset and never stores a second `Review` record for a source review the target already holds. That applies to reviews already saved by an earlier run, to a review repeated inside one batch, and to a review returned across many refresh batches. Every received review that is not stored is counted as `already_saved_count` on the run. It is not reported as a skipped record.
