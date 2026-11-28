@@ -30,6 +30,19 @@ The current review dataset is every review saved by an earlier successful run. A
 - **Recording the failed run also fails** (for example, the database is unreachable). That failure is logged, and the user still gets the original, meaningful error.
 
 The workspace marks the last ingestion as failed and adds a note: "Your previously saved N reviews are unchanged and still current." The summary, review list and Q&A keep using the preserved dataset, and the next successful refresh builds on it. Automated coverage is in `backend/tests/test_refresh_failure.py`.
+### Duplicate reviews during re-ingestion (S3-011)
+
+Refreshing an analysis merges newly fetched reviews into the target's existing dataset and never stores a second `Review` record for a source review the target already holds. That applies to reviews already saved by an earlier run, to a review repeated inside one batch, and to a review returned across many refresh batches. Every received review that is not stored is counted as `already_saved_count` on the run. It is not reported as a skipped record.
+
+Review identity is decided in this order:
+
+1. **Stable source identifier (preferred).** If the source supplies `source_review_id` (SerpApi `review_id`, or the CSV `source_review_id` column), two reviews of the same target that have the same id are the same review. When both reviews carry ids, only the id is compared, so editing the text or rating on the source never creates a second record. Distinct ids are never merged.
+2. **Normalized fingerprint (fallback).** If a review has no source id, its identity is a SHA-256 hash of `source_name`, `reviewer_name`, `review_date`, `rating`, and `text`. Before hashing, every text field has its leading and trailing whitespace trimmed, internal whitespace collapsed to one space, and its case folded. The rating is formatted canonically, so `5` and `5.0` are equal. These fields are ones a source repeats unchanged on every fetch. Volatile data such as like counts and owner responses is excluded. The implementation is `review_fingerprint` in `backend/app/services/review_normalization.py`.
+3. **Across strategies.** The fingerprint also links a review saved without an id to the same review returned later with an id, and the reverse.
+
+Known limitation: if a review has no source id and its reviewer later edits its text, rating, or date, the edited review has a new fingerprint and is stored as a new review. Prefer sources that provide stable ids.
+
+Identity is scoped to one analysis target. The same review in two different targets is stored once in each target. While it checks for duplicates and inserts reviews, `persist_reviews` locks the target row (`SELECT ... FOR UPDATE`) in the same transaction. Two simultaneous refreshes of one target therefore run one after the other and cannot both insert the same review. No schema change is needed, so `init-db` does not have to be re-run. Automated coverage is in `backend/tests/test_review_deduplication.py`.
 
 ## Security / deployment
 
@@ -37,7 +50,7 @@ The workspace marks the last ingestion as failed and adds a note: "Your previous
 - Only Flask sends the SerpApi key. Never use `VITE_SERPAPI_API_KEY` or put it in a browser payload.
 - Do not log provider URLs (they contain `api_key`) or exception bodies from the provider. Provider errors are converted to safe user-facing messages.
 - CSV file limit: 2 MB and 5,000 rows. API request maximum: 3 MB. Ingestion occurs synchronously for this Sprint 1 baseline.
-- This Sprint 1 implementation does not deduplicate repeat ingestions. Use one import per target for the class demo.
+- Repeat ingestions (refreshes) are deduplicated; see *Duplicate reviews during re-ingestion (S3-011)* above.
 - `flask --app app init-db` creates missing tables. It is **not** a production migration mechanism; do not use it to revise existing tables.
 - After pulling S2-007, re-run `flask --app app init-db` once against each existing database. It adds the new `ingestion_run_skip_reasons` table (with RLS enabled); without that table, reading ingestion runs fails.
 - Example fixture files in automated tests are synthetic **test fixtures**, not actual customer review evidence for a demo. Use genuine supplied reviews for the demo.
