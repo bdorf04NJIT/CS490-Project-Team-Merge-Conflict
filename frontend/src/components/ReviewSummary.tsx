@@ -118,6 +118,17 @@ export default function ReviewSummary({ accessToken, targetId, refreshKey, targe
           Based on the {count} {count === 1 ? 'review' : 'reviews'} ingested here, not the
           platform&apos;s overall rating.
         </p>
+        {/* S3-010 / S3-BR-015: name what the current dataset is. Refreshes add to it,
+            so it is every unique review from all successful ingestions. */}
+        {(result.summary.successful_run_count ?? 0) > 0 && (
+          <p className="mt-1 text-xs text-slate-500">
+            Current dataset: every unique review collected across{' '}
+            {result.summary.successful_run_count === 1
+              ? '1 successful ingestion'
+              : `${result.summary.successful_run_count} successful ingestions`}
+            . Refreshing adds new reviews and never removes saved ones.
+          </p>
+        )}
         <h5 id="distribution-heading" className="mt-4 font-medium text-slate-700">
           Rating distribution
         </h5>
