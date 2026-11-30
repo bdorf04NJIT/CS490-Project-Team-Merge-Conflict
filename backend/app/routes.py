@@ -9,7 +9,14 @@ from .services.review_export import export_reviews_csv
 from .services.review_qa import answer_question
 from .services.review_storage import list_reviews
 from .services.review_summary import summarize_reviews
-from .services.targets import create_target, get_target, list_targets, save_as_target, update_target
+from .services.targets import (
+    create_target,
+    delete_target,
+    get_target,
+    list_targets,
+    save_as_target,
+    update_target,
+)
 
 bp = Blueprint("api", __name__, url_prefix="/api")
 
@@ -63,6 +70,16 @@ def patch_target(target_id):
         payload=request.get_json(silent=True),
     )
     return jsonify(target)
+
+
+@bp.delete("/targets/<target_id>")
+@require_auth
+def delete_one_target(target_id):
+    # S3-005: permanent delete of an owned analysis and its saved data. Ownership is
+    # enforced inside delete_target; the URL id alone grants nothing, and a non-owner
+    # gets the same 404 as a missing id.
+    delete_target(current_app.extensions["database"], owner_id=g.user_id, target_id=target_id)
+    return "", 204
 
 
 @bp.post("/targets/<target_id>/copies")

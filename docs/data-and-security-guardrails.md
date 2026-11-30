@@ -28,7 +28,21 @@ Each ReviewLens reply (answered, insufficient evidence, or out of scope) is save
 - **Evidence:** stored as stable review-id references, not copied review text. On read (`GET /api/targets/{id}/questions`) the ids are resolved only against that analysis's own reviews; ids that no longer resolve are dropped. Evidence therefore shows the review's current persisted text, for example after a refresh.
 - **Ownership:** an entry has no owner column; it belongs to its target and inherits the target's owner, like a review. A non-owner gets the same 404 as a missing target.
 - **Save As:** the copy starts with an empty history; the source keeps its own.
-- **Delete:** entries are removed with their target (`ON DELETE CASCADE`).
+- **Delete:** entries are removed with their target (see "Deleting an analysis (S3-005)" below).
+
+## Deleting an analysis (S3-005)
+
+`DELETE /api/targets/{id}` permanently deletes an analysis. It is a **hard delete**: the rows are removed, not hidden.
+
+- **What is removed:** the `analysis_targets` row and everything saved under it: its `reviews`, its `ingestion_runs`, those runs' `ingestion_run_skip_reasons`, and its saved Q&A history (`qa_entries`).
+- **How:** `delete_target` (`backend/app/services/targets.py`) runs one transaction. It loads the target by id **and** owner with `SELECT ... FOR UPDATE`, so a delete and a refresh of the same analysis run one at a time. It then deletes, in this order: skip reasons, reviews, Q&A entries, ingestion runs, the target. If any step fails, nothing is deleted.
+- **Cascade is a backstop:** every foreign key to a target or run also has `ON DELETE CASCADE` in Postgres. The service still deletes the children itself, so the result does not depend on the database's cascade settings. SQLite (used by tests) only enforces foreign keys when `PRAGMA foreign_keys=ON` is set per connection, so `backend/app/database.py` turns it on for SQLite engines, and the tests behave like Postgres.
+- **Owner only:** a non-owner or a missing id gets the same `404 NOT_FOUND`, and nothing is deleted. Success is `204 No Content`. A request without a valid token gets `401`.
+- **Save As copies are independent:** a copy has its own target, reviews, and ingestion run, so deleting a copy keeps the original, and deleting the original keeps its copies.
+- **After deletion:** the analysis is gone from the list, and its target, reviews, summary, Q&A history, and exports all return 404.
+- **No schema change:** this uses the existing tables and foreign keys, so `flask init-db` is not needed.
+- **Why not soft delete:** a `deleted_at` column would need a schema change, and this project has no migration tool (`flask init-db` creates missing tables but cannot add columns to existing ones). Every owner query (list, open, reviews, summary, Q&A, exports, ingestion) would also need a "not deleted" filter, and one missed filter would leak a deleted analysis.
+- **UI:** the workspace's red **Delete** button opens a confirmation ("Delete analysis"). It is separate from, and worded differently to, clearing Q&A history (S3-008), which keeps the analysis.
 
 ## Where access is checked
 

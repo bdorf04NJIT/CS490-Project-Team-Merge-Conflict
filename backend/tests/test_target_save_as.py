@@ -93,6 +93,11 @@ def test_deleting_the_copy_does_not_delete_the_original(engine):
     with Session(engine) as session:
         assert session.get(AnalysisTarget, source_id) is not None
         remaining = session.scalars(select(Review.text).where(Review.target_id == source_id)).all()
+        # S3-005: the copy's own reviews and run go with it (no orphans left behind).
+        assert not session.scalars(select(Review).where(Review.target_id == copy["id"])).all()
+        assert not session.scalars(
+            select(IngestionRun).where(IngestionRun.target_id == copy["id"])
+        ).all()
     assert sorted(remaining) == ["Great coffee", "Too slow"]
 
 

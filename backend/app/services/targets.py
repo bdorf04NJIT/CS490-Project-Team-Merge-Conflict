@@ -1,11 +1,11 @@
 import re
 from urllib.parse import urlsplit
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from ..errors import NotFound, ValidationError
-from ..models import AnalysisTarget, IngestionRun, Review
+from ..models import AnalysisTarget, IngestionRun, IngestionRunSkipReason, QaEntry, Review
 from .review_storage import count_reviews, latest_run
 
 PLATFORM = "google_maps"
@@ -151,6 +151,39 @@ def get_target(engine, *, owner_id, target_id):
             # S3-009: lets the workspace offer "Refresh reviews" once a dataset exists.
             "review_count": count_reviews(engine, owner_id=owner_id, target_id=target_id),
         }
+
+
+def delete_target(engine, *, owner_id, target_id):
+    """Permanently delete an owned analysis and everything saved under it (S3-005).
+
+    Hard delete, in one transaction: skip reasons, reviews, Q&A history, ingestion
+    runs, then the target itself. Children are deleted explicitly, in dependency order,
+    so the result does not depend on the database's ON DELETE CASCADE (which stays as a
+    backstop). Another user's target and a missing id raise the same NotFound, and
+    nothing is deleted. Save As copies are separate rows, so deleting a copy never
+    touches its source, and deleting a source never touches its copies.
+    """
+    with Session(engine) as session, session.begin():
+        # Lock the target row (Postgres: SELECT ... FOR UPDATE; SQLite ignores it) so a
+        # delete waits for an in-progress refresh of the same target, and vice versa.
+        target = session.scalar(
+            select(AnalysisTarget)
+            .where(AnalysisTarget.id == target_id, AnalysisTarget.owner_id == owner_id)
+            .with_for_update()
+        )
+        if target is None:
+            raise NotFound("We couldn't find that analysis target.")
+
+        run_ids = select(IngestionRun.id).where(IngestionRun.target_id == target.id)
+        session.execute(
+            delete(IngestionRunSkipReason).where(
+                IngestionRunSkipReason.ingestion_run_id.in_(run_ids)
+            )
+        )
+        session.execute(delete(Review).where(Review.target_id == target.id))
+        session.execute(delete(QaEntry).where(QaEntry.target_id == target.id))
+        session.execute(delete(IngestionRun).where(IngestionRun.target_id == target.id))
+        session.execute(delete(AnalysisTarget).where(AnalysisTarget.id == target.id))
 
 
 def create_target(engine, *, owner_id, payload):
