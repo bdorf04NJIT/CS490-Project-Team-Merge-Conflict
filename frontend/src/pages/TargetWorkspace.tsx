@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import ExportAnalysis from '../components/ExportAnalysis'
 import IngestionStatus from '../components/IngestionStatus'
 import ReviewList from '../components/ReviewList'
 import ReviewQaGate from '../components/ReviewQaGate'
@@ -228,7 +229,7 @@ export default function TargetWorkspace({
         >
           {target.name}
         </h3>
-        {/* Analysis actions. More actions (Save As, Delete, Export) can be added here. */}
+        {/* Analysis actions. More actions (e.g. Delete) can be added here. */}
         <div className="flex flex-wrap items-center gap-2" aria-label="Analysis actions">
           <RenameAnalysis
             accessToken={accessToken}
@@ -242,6 +243,7 @@ export default function TargetWorkspace({
             sourceName={target.name}
             onSaved={(copy) => onSaveAs?.(copy.id)}
           />
+          <ExportAnalysis accessToken={accessToken} targetId={targetId} />
         </div>
       </div>
       <div className="mt-6 grid gap-8 lg:grid-cols-2 lg:gap-10">

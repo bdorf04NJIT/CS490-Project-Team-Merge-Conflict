@@ -396,3 +396,42 @@ export async function askQuestion(
   if (!isQaAnswer(body)) throw new TargetError(response.status, QA_FALLBACK)
   return body
 }
+
+// --- Markdown export (S3-018) ---------------------------------------------
+// The export needs the bearer token, so it can't be a plain link. Fetch it, then hand
+// the browser a temporary object URL to save under the server-chosen filename.
+
+const EXPORT_MESSAGES: Record<number, string> = {
+  401: 'Your session has expired. Please sign in again.',
+  404: "This analysis doesn't exist or you don't have access to it.",
+}
+const EXPORT_FALLBACK = 'Unable to export this analysis right now. Please try again.'
+const EXPORT_DEFAULT_NAME = 'reviewlens-analysis.md'
+
+// Pull the filename out of `attachment; filename="name.md"`, keeping only safe characters.
+export function attachmentFilename(header: string | null, fallback: string): string {
+  const match = header?.match(/filename="?([^";]+)"?/i)
+  const name = match?.[1].trim().replace(/[^\w.-]/g, '')
+  return name || fallback
+}
+
+export async function exportAnalysisMarkdown(
+  accessToken: string,
+  targetId: string,
+): Promise<{ filename: string; blob: Blob }> {
+  let response: Response
+  try {
+    response = await fetch(`/api/targets/${encodeURIComponent(targetId)}/exports/markdown`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    })
+  } catch {
+    throw new TargetError(0, 'Unable to connect. Check your connection and try again.')
+  }
+  if (!response.ok) {
+    throw new TargetError(response.status, EXPORT_MESSAGES[response.status] ?? EXPORT_FALLBACK)
+  }
+  return {
+    filename: attachmentFilename(response.headers.get('Content-Disposition'), EXPORT_DEFAULT_NAME),
+    blob: await response.blob(),
+  }
+}

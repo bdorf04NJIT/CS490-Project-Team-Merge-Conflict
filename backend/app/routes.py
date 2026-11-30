@@ -1,6 +1,7 @@
-from flask import Blueprint, current_app, g, jsonify, request
+from flask import Blueprint, Response, current_app, g, jsonify, request
 
 from .auth import require_auth
+from .services.analysis_export import export_analysis_markdown
 from .services.ingestion import import_supplied_reviews, start_ingestion
 from .services.review_qa import answer_question
 from .services.review_storage import list_reviews
@@ -147,3 +148,22 @@ def post_target_question(target_id):
         payload=request.get_json(silent=True),
     )
     return jsonify(result)
+
+
+@bp.get("/targets/<target_id>/exports/markdown")
+@require_auth
+def get_target_markdown_export(target_id):
+    # S3-018: ownership is checked before anything is rendered; a non-owner gets 404.
+    filename, markdown = export_analysis_markdown(
+        current_app.extensions["database"], owner_id=g.user_id, target_id=target_id
+    )
+    return Response(
+        markdown,
+        mimetype="text/markdown",
+        headers={
+            # The filename is a slug of [a-z0-9-] only, so it needs no quoting rules.
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            # The export holds private review data; browsers and proxies must not cache it.
+            "Cache-Control": "no-store",
+        },
+    )
