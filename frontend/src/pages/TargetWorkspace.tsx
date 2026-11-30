@@ -244,6 +244,7 @@ export default function TargetWorkspace({
             onSaved={(copy) => onSaveAs?.(copy.id)}
           />
           <ExportAnalysis accessToken={accessToken} targetId={targetId} />
+          <ExportAnalysis accessToken={accessToken} targetId={targetId} kind="csv" />
         </div>
       </div>
       <div className="mt-6 grid gap-8 lg:grid-cols-2 lg:gap-10">

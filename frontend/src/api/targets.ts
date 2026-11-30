@@ -419,9 +419,24 @@ export async function exportAnalysisMarkdown(
   accessToken: string,
   targetId: string,
 ): Promise<{ filename: string; blob: Blob }> {
+  return downloadAnalysisExport(accessToken, targetId, 'markdown')
+}
+
+export async function exportAnalysisCsv(
+  accessToken: string,
+  targetId: string,
+): Promise<{ filename: string; blob: Blob }> {
+  return downloadAnalysisExport(accessToken, targetId, 'csv')
+}
+
+async function downloadAnalysisExport(
+  accessToken: string,
+  targetId: string,
+  kind: 'markdown' | 'csv',
+): Promise<{ filename: string; blob: Blob }> {
   let response: Response
   try {
-    response = await fetch(`/api/targets/${encodeURIComponent(targetId)}/exports/markdown`, {
+    response = await fetch(`/api/targets/${encodeURIComponent(targetId)}/exports/${kind}`, {
       headers: { Authorization: `Bearer ${accessToken}` },
     })
   } catch {
@@ -431,7 +446,10 @@ export async function exportAnalysisMarkdown(
     throw new TargetError(response.status, EXPORT_MESSAGES[response.status] ?? EXPORT_FALLBACK)
   }
   return {
-    filename: attachmentFilename(response.headers.get('Content-Disposition'), EXPORT_DEFAULT_NAME),
+    filename: attachmentFilename(
+      response.headers.get('Content-Disposition'),
+      kind === 'csv' ? 'reviewlens-reviews.csv' : EXPORT_DEFAULT_NAME,
+    ),
     blob: await response.blob(),
   }
 }
