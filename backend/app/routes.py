@@ -2,6 +2,7 @@ from flask import Blueprint, Response, current_app, g, jsonify, request
 
 from .auth import require_auth
 from .services.analysis_export import export_analysis_markdown
+from .services.export_naming import attachment_headers
 from .services.ingestion import import_supplied_reviews, start_ingestion
 from .services.review_qa import answer_question
 from .services.review_storage import list_reviews
@@ -160,10 +161,6 @@ def get_target_markdown_export(target_id):
     return Response(
         markdown,
         mimetype="text/markdown",
-        headers={
-            # The filename is a slug of [a-z0-9-] only, so it needs no quoting rules.
-            "Content-Disposition": f'attachment; filename="{filename}"',
-            # The export holds private review data; browsers and proxies must not cache it.
-            "Cache-Control": "no-store",
-        },
+        # S3-019: a descriptive name such as blue-bottle-mint-plaza-analysis.md.
+        headers=attachment_headers(filename),
     )

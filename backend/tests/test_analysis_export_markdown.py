@@ -4,6 +4,7 @@ Service tests seed persisted rows directly, so the export can only be right if i
 persisted data. API tests prove the download contract and ownership at the HTTP boundary.
 """
 
+import re
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -12,7 +13,8 @@ from sqlalchemy.orm import Session
 
 from app.errors import NotFound
 from app.models import AnalysisTarget, Base, IngestionRun
-from app.services.analysis_export import export_analysis_markdown, export_filename, md_text
+from app.services.analysis_export import export_analysis_markdown, md_text
+from app.services.export_naming import export_filename
 from app.services.review_storage import persist_reviews, record_failed_run
 
 SOURCE_URL = "https://www.google.com/maps/place/Blue+Bottle+Mint+Plaza"
@@ -84,7 +86,12 @@ def test_export_includes_name_source_summary_and_latest_run(storage):
 
     assert filename == "blue-bottle-mint-plaza-analysis.md"
     assert markdown.startswith("# Blue Bottle Mint Plaza\n")
-    assert "Exported 2026-11-28 15:41 UTC." in markdown
+    assert re.search(
+        r"^ReviewLens analysis export\. Exported 2026-11-28 15:41 UTC\. "
+        r"Review data as of \d{4}-\d\d-\d\d \d\d:\d\d UTC\.$",
+        markdown,
+        re.M,
+    )
     assert "- **Review platform:** Google Maps" in markdown
     assert f"- **Source URL:** {SOURCE_URL}" in markdown
     assert "- **Analysis created:** 2026-11-20 09:05 UTC" in markdown
@@ -132,6 +139,7 @@ def test_analysis_without_ingestion_exports_empty_state(storage):
     assert "No reviews have been saved for this analysis yet." in markdown
     assert "Reviews have not been ingested for this analysis yet." in markdown
     assert "Average rating" not in markdown
+    assert "Review data as of" not in markdown
 
 
 def test_q_and_a_section_does_not_invent_history(storage):
