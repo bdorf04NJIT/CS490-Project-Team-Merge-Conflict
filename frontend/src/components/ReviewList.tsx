@@ -4,34 +4,59 @@ import type { Review } from '../api/targets'
 import Stars from './Stars'
 
 type Props = { accessToken: string; targetId: string; refreshKey: number }
-type Result = { key: string; reviews: Review[]; error: string }
+type Result = { reviews: Review[]; error: string }
 
 const PREVIEW = 5
-// The backend returns at most 100 reviews per request.
 const PAGE_LIMIT = 100
 
-export default function ReviewList({ accessToken, targetId, refreshKey }: Props) {
+// Remount the browsing state for every target/session/refresh context.
+export default function ReviewList(props: Props) {
+  return (
+    <ReviewListForContext
+      key={JSON.stringify([props.targetId, props.accessToken, props.refreshKey])}
+      {...props}
+    />
+  )
+}
+
+function ReviewListForContext({ accessToken, targetId }: Props) {
   const [result, setResult] = useState<Result | null>(null)
-  const [showAll, setShowAll] = useState(false)
-  const requestKey = `${targetId}:${refreshKey}`
+  const [visible, setVisible] = useState(PREVIEW)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     let cancelled = false
-    listReviews(accessToken, targetId)
-      .then((reviews) => {
-        if (!cancelled) setResult({ key: requestKey, reviews, error: '' })
-      })
-      .catch((e: unknown) => {
-        if (cancelled) return
-        const error = e instanceof TargetError ? e.message : 'Unable to load reviews right now.'
-        setResult({ key: requestKey, reviews: [], error })
-      })
+    async function load() {
+      try {
+        const reviews: Review[] = []
+        const seen = new Set<string>()
+        for (let offset = 0; ; offset += PAGE_LIMIT) {
+          const page = await listReviews(accessToken, targetId, offset)
+          if (cancelled) return
+          for (const review of page) {
+            if (seen.has(review.id)) {
+              throw new Error('The review dataset changed while loading.')
+            }
+            seen.add(review.id)
+            reviews.push(review)
+          }
+          if (page.length < PAGE_LIMIT) break
+        }
+        if (!cancelled) setResult({ reviews, error: '' })
+      } catch (e: unknown) {
+        if (!cancelled) {
+          const error = e instanceof TargetError ? e.message : 'Unable to load reviews right now.'
+          setResult({ reviews: [], error })
+        }
+      }
+    }
+    void load()
     return () => {
       cancelled = true
     }
-  }, [accessToken, targetId, requestKey])
+  }, [accessToken, targetId, attempt])
 
-  if (result === null || result.key !== requestKey) {
+  if (result === null) {
     return (
       <p role="status" className="mt-6 text-sm text-slate-500">
         Loading reviews...
@@ -40,15 +65,27 @@ export default function ReviewList({ accessToken, targetId, refreshKey }: Props)
   }
   if (result.error) {
     return (
-      <p role="alert" className="mt-6 text-sm text-red-700">
-        {result.error}
-      </p>
+      <div className="mt-6">
+        <p role="alert" className="text-sm text-red-700">
+          {result.error}
+        </p>
+        <button
+          type="button"
+          className="mt-2 text-sm font-medium text-indigo-600 hover:underline"
+          onClick={() => {
+            setResult(null)
+            setAttempt((value) => value + 1)
+          }}
+        >
+          Retry reviews
+        </button>
+      </div>
     )
   }
 
   const { reviews } = result
-  const count = reviews.length >= PAGE_LIMIT ? `${PAGE_LIMIT}+` : String(reviews.length)
-  const shown = showAll ? reviews : reviews.slice(0, PREVIEW)
+  const count = reviews.length
+  const shown = reviews.slice(0, visible)
 
   return (
     <section aria-labelledby="reviews-heading" className="mt-6">
@@ -72,13 +109,37 @@ export default function ReviewList({ accessToken, targetId, refreshKey }: Props)
             ))}
           </ul>
           {reviews.length > PREVIEW && (
-            <button
-              type="button"
-              className="mt-2 text-sm font-medium text-indigo-600 hover:underline"
-              onClick={() => setShowAll((value) => !value)}
-            >
-              {showAll ? 'Show fewer' : `Show all ${count}`}
-            </button>
+            <div className="mt-2 flex flex-wrap items-center gap-3">
+              {visible < count && (
+                <button
+                  type="button"
+                  className="text-sm font-medium text-indigo-600 hover:underline"
+                  onClick={() =>
+                    setVisible((value) => (value === PREVIEW ? PAGE_LIMIT : value + PAGE_LIMIT))
+                  }
+                >
+                  {visible === PREVIEW
+                    ? count > PAGE_LIMIT
+                      ? `Browse all ${count}`
+                      : `Show all ${count}`
+                    : 'Load more reviews'}
+                </button>
+              )}
+              {visible > PREVIEW && (
+                <button
+                  type="button"
+                  className="text-sm font-medium text-indigo-600 hover:underline"
+                  onClick={() => setVisible(PREVIEW)}
+                >
+                  Show fewer
+                </button>
+              )}
+              {visible > PREVIEW && (
+                <p className="text-xs text-slate-500">
+                  Showing {shown.length} of {count} reviews
+                </p>
+              )}
+            </div>
           )}
         </>
       )}
