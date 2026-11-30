@@ -4,6 +4,7 @@ from .auth import require_auth
 from .services.analysis_export import export_analysis_markdown
 from .services.export_naming import attachment_headers
 from .services.ingestion import import_supplied_reviews, start_ingestion
+from .services.review_export import export_reviews_csv
 from .services.review_qa import answer_question
 from .services.review_storage import list_reviews
 from .services.review_summary import summarize_reviews
@@ -149,6 +150,15 @@ def post_target_question(target_id):
         payload=request.get_json(silent=True),
     )
     return jsonify(result)
+
+
+@bp.get("/targets/<target_id>/exports/csv")
+@require_auth
+def get_target_csv_export(target_id):
+    filename, content = export_reviews_csv(
+        current_app.extensions["database"], owner_id=g.user_id, target_id=target_id
+    )
+    return Response(content, mimetype="text/csv", headers=attachment_headers(filename))
 
 
 @bp.get("/targets/<target_id>/exports/markdown")

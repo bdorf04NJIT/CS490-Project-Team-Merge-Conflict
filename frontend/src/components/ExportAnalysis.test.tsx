@@ -89,6 +89,30 @@ test('falls back to a descriptive name when the header is missing', async () => 
   expect(clicked[0]?.download).toBe('reviewlens-analysis.md')
 })
 
+test('downloads CSV using the owned target endpoint and server filename', async () => {
+  vi.mocked(fetch).mockResolvedValue(
+    okResponse('attachment; filename="blue-bottle-reviews.csv"') as unknown as Response,
+  )
+  render(<ExportAnalysis accessToken="user-token" targetId="target 1" kind="csv" />)
+  await userEvent.click(screen.getByRole('button', { name: 'Export CSV' }))
+  expect(fetch).toHaveBeenCalledWith('/api/targets/target%201/exports/csv', {
+    headers: { Authorization: 'Bearer user-token' },
+  })
+  expect(clicked[0]?.download).toBe('blue-bottle-reviews.csv')
+})
+
+test('CSV falls back to a descriptive filename and denies foreign targets', async () => {
+  vi.mocked(fetch)
+    .mockResolvedValueOnce(okResponse(null) as unknown as Response)
+    .mockResolvedValueOnce({ ok: false, status: 404 } as Response)
+  render(<ExportAnalysis accessToken="user-token" targetId="target 1" kind="csv" />)
+  await userEvent.click(screen.getByRole('button', { name: 'Export CSV' }))
+  expect(clicked[0]?.download).toBe('reviewlens-reviews.csv')
+  await userEvent.click(screen.getByRole('button', { name: 'Export CSV' }))
+  expect(await screen.findByRole('alert')).toBeTruthy()
+  expect(clicked).toHaveLength(1)
+})
+
 test('attachmentFilename strips unsafe characters', () => {
   expect(attachmentFilename('attachment; filename="../evil/name.md"', 'x.md')).toBe('..evilname.md')
   expect(attachmentFilename('attachment', 'x.md')).toBe('x.md')

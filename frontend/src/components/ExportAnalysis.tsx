@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { exportAnalysisMarkdown, TargetError } from '../api/targets'
+import { exportAnalysisCsv, exportAnalysisMarkdown, TargetError } from '../api/targets'
 
 type Props = {
   accessToken: string
   targetId: string
+  kind?: 'markdown' | 'csv'
 }
 
 function saveBlob(blob: Blob, filename: string) {
@@ -19,7 +20,7 @@ function saveBlob(blob: Blob, filename: string) {
 }
 
 // S3-018: download the saved analysis as a human-readable Markdown file.
-export default function ExportAnalysis({ accessToken, targetId }: Props) {
+export default function ExportAnalysis({ accessToken, targetId, kind = 'markdown' }: Props) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -28,7 +29,8 @@ export default function ExportAnalysis({ accessToken, targetId }: Props) {
     setBusy(true)
     setError('')
     try {
-      const { filename, blob } = await exportAnalysisMarkdown(accessToken, targetId)
+      const download = kind === 'csv' ? exportAnalysisCsv : exportAnalysisMarkdown
+      const { filename, blob } = await download(accessToken, targetId)
       saveBlob(blob, filename)
     } catch (e: unknown) {
       setError(
@@ -49,7 +51,7 @@ export default function ExportAnalysis({ accessToken, targetId }: Props) {
         disabled={busy}
         onClick={() => void handleExport()}
       >
-        {busy ? 'Exporting...' : 'Export Markdown'}
+        {busy ? 'Exporting...' : kind === 'csv' ? 'Export CSV' : 'Export Markdown'}
       </button>
       {error && (
         <p
