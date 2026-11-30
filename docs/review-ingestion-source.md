@@ -59,6 +59,7 @@ Identity is scoped to one analysis target. The same review in two different targ
 - Repeat ingestions (refreshes) are deduplicated; see *Duplicate reviews during re-ingestion (S3-011)* above.
 - `flask --app app init-db` creates missing tables. It is **not** a production migration mechanism; do not use it to revise existing tables.
 - After pulling S2-007, re-run `flask --app app init-db` once against each existing database. It adds the new `ingestion_run_skip_reasons` table (with RLS enabled); without that table, reading ingestion runs fails.
+- S3-006 adds the `qa_entries` table (saved Q&A history). Run `flask --app app init-db` once against the shared Supabase database **before this merges**; it creates `qa_entries` and enables RLS on it. Without the table, asking a question fails when the answer is saved.
 - Example fixture files in automated tests are synthetic **test fixtures**, not actual customer review evidence for a demo. Use genuine supplied reviews for the demo.
 
 ## Acceptance test order

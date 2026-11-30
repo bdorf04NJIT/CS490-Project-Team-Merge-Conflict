@@ -4,6 +4,7 @@ from .auth import require_auth
 from .services.analysis_export import export_analysis_markdown
 from .services.export_naming import attachment_headers
 from .services.ingestion import import_supplied_reviews, start_ingestion
+from .services.qa_history import list_history
 from .services.review_export import export_reviews_csv
 from .services.review_qa import answer_question
 from .services.review_storage import list_reviews
@@ -150,6 +151,17 @@ def post_target_question(target_id):
         payload=request.get_json(silent=True),
     )
     return jsonify(result)
+
+
+@bp.get("/targets/<target_id>/questions")
+@require_auth
+def get_target_questions(target_id):
+    # S3-006: saved Q&A history, oldest first. Ownership is checked inside list_history;
+    # a non-owner gets the same 404 as a missing id.
+    history = list_history(
+        current_app.extensions["database"], owner_id=g.user_id, target_id=target_id
+    )
+    return jsonify(questions=history)
 
 
 @bp.get("/targets/<target_id>/exports/csv")

@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from sqlalchemy import (
+    JSON,
     CheckConstraint,
     DateTime,
     Float,
@@ -109,4 +110,36 @@ class Review(Base):
     __table_args__ = (
         CheckConstraint("length(trim(text)) > 0", name="ck_review_text_not_empty"),
         CheckConstraint("rating >= 1 AND rating <= 5", name="ck_review_rating_range"),
+    )
+
+
+class QaEntry(Base):
+    """One saved question and ReviewLens response for an analysis (S3-006).
+
+    Ownership comes from the target, like Review, so there is no owner column. Evidence
+    is stored as review id strings, not copied review text; reads resolve them against
+    the target's current reviews. The integer id gives insertion order, which is the
+    history order (created_at can tie on coarse clocks).
+    """
+
+    __tablename__ = "qa_entries"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    target_id: Mapped[str] = mapped_column(
+        ForeignKey("analysis_targets.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    question: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(30), nullable=False)
+    answer: Mapped[str] = mapped_column(Text, nullable=False)
+    review_ids: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    reviews_considered: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC)
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('answered', 'insufficient_evidence', 'out_of_scope')",
+            name="ck_qa_entry_status",
+        ),
     )

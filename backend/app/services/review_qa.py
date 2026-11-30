@@ -62,6 +62,16 @@ owner- and target-scoped query as the context, never from the model's text, so t
 can show real review text, rating, reviewer and date without trusting anything the model
 wrote. ``reviews_considered`` stays the size of the context, so the UI can say "N of M"
 and keep this set visibly separate from the complete review dataset.
+
+Q&A history (S3-006)
+--------------------
+Once a reply is fully built and validated, it is saved as a ``QaEntry`` on the target
+(see ``qa_history``): the question as validated by ``_question``, status, answer, cited
+review ids (not review text), ``reviews_considered``, and a timestamp. All three reply
+statuses are saved. Validation errors, a missing/foreign target, an empty dataset, and
+model failures (QaUnavailable) raise before saving, so they leave no history. Saving
+uses a new short session after the model call; no session is held while Gemini runs.
+The returned reply also carries the saved entry's ``id`` and ``created_at``.
 """
 
 import json
@@ -70,6 +80,7 @@ from html import escape
 from sqlalchemy.orm import Session
 
 from ..errors import QaUnavailable, ValidationError
+from .qa_history import record_answer, review_record
 from .qa_prompt import ANSWERED, RESPONSE_STATUSES, build_system_prompt
 from .review_summary import qa_context_reviews
 from .targets import find_owned_target
@@ -139,17 +150,6 @@ def _reviews_block(reviews, *, max_chars=None):
         )
     lines.append("</reviews>")
     return "\n".join(lines), sent_ids
-
-
-def _review_record(review):
-    """The persisted fields the UI needs to show one matching review (S3-014)."""
-    return {
-        "id": str(review.id),
-        "text": review.text,
-        "rating": review.rating,
-        "reviewer_name": review.reviewer_name,
-        "review_date": review.review_date,
-    }
 
 
 def _parse_reply(reply, sent_ids):
@@ -245,5 +245,14 @@ def answer_question(
     # S3-014: resolve the validated citations to the persisted rows that were sent, so
     # the user can inspect the full set of reviews this answer is based on.
     by_id = {str(review.id): review for review in reviews}
-    result["matching_reviews"] = [_review_record(by_id[rid]) for rid in result["review_ids"]]
+    result["matching_reviews"] = [review_record(by_id[rid]) for rid in result["review_ids"]]
+
+    # S3-006: save the reply as part of the analysis in a new short session; the read
+    # session above was closed before the model call so no connection is held while
+    # waiting on Gemini.
+    result.update(
+        record_answer(
+            engine, owner_id=owner_id, target_id=target_id, question=question, result=result
+        )
+    )
     return result

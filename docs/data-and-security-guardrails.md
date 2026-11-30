@@ -18,6 +18,17 @@ When creating a target, the backend assigns its owner from this verified identit
 - **IngestionRun:** belongs to a target and inherits its owner.
 - **Review:** belongs to a target and inherits its owner. If linked to an ingestion run, both must belong to the same target.
 - **Summaries and Q&A:** use only data from the target the user is allowed to access.
+- **QaEntry (saved Q&A history):** belongs to a target and inherits its owner.
+
+## Q&A history (S3-006)
+
+Each ReviewLens reply (answered, insufficient evidence, or out of scope) is saved in the `qa_entries` table on the analysis it was asked about.
+
+- **What is stored:** the question text, status, answer, cited review ids, how many reviews were considered, and a timestamp. Validation errors, missing or foreign targets, and model failures are never saved.
+- **Evidence:** stored as stable review-id references, not copied review text. On read (`GET /api/targets/{id}/questions`) the ids are resolved only against that analysis's own reviews; ids that no longer resolve are dropped. Evidence therefore shows the review's current persisted text, for example after a refresh.
+- **Ownership:** an entry has no owner column; it belongs to its target and inherits the target's owner, like a review. A non-owner gets the same 404 as a missing target.
+- **Save As:** the copy starts with an empty history; the source keeps its own.
+- **Delete:** entries are removed with their target (`ON DELETE CASCADE`).
 
 ## Where access is checked
 

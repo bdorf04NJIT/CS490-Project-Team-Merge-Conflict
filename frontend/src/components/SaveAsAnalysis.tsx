@@ -122,7 +122,7 @@ export default function SaveAsAnalysis({ accessToken, targetId, sourceName, onSa
           ) : null}
           <p id="save-as-name-help" className="mt-1.5 text-xs text-slate-500">
             Creates a separate analysis with a copy of the current reviews. The original is
-            unchanged.
+            unchanged. Q&amp;A history isn&apos;t copied.
           </p>
 
           <div className="mt-3 flex gap-2">

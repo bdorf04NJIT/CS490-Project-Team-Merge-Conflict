@@ -342,6 +342,10 @@ export type QaAnswer = {
   reviews_considered?: number
   /** S3-014: the persisted reviews behind `review_ids`, in citation order. */
   matching_reviews?: Review[]
+  /** S3-006: id of the saved history entry for this reply. */
+  id?: string
+  /** S3-006: when the reply was saved (ISO 8601). */
+  created_at?: string
 }
 
 function isReview(value: unknown): value is Review {
@@ -375,7 +379,9 @@ function isQaAnswer(body: unknown): body is QaAnswer {
     (answer.reviews_considered === undefined ||
       (Number.isInteger(answer.reviews_considered) && answer.reviews_considered >= 0)) &&
     (answer.matching_reviews === undefined ||
-      (Array.isArray(answer.matching_reviews) && answer.matching_reviews.every(isReview)))
+      (Array.isArray(answer.matching_reviews) && answer.matching_reviews.every(isReview))) &&
+    (answer.id === undefined || typeof answer.id === 'string') &&
+    (answer.created_at === undefined || typeof answer.created_at === 'string')
   )
 }
 
@@ -400,6 +406,45 @@ export async function askQuestion(
   const body: unknown = await response.json()
   if (!isQaAnswer(body)) throw new TargetError(response.status, QA_FALLBACK)
   return body
+}
+
+// --- Saved Q&A history (S3-006) --------------------------------------------
+// Every answered question is saved on its analysis. History comes back oldest first,
+// with evidence resolved to the analysis's current reviews.
+
+export type QaHistoryEntry = QaAnswer & { id: string; question: string; created_at: string }
+
+const QA_HISTORY_FALLBACK = 'Unable to load the question history right now. Please try again.'
+
+function isQaHistoryEntry(value: unknown): value is QaHistoryEntry {
+  const entry = value as Partial<QaHistoryEntry> | null
+  return (
+    typeof entry?.id === 'string' &&
+    typeof entry.question === 'string' &&
+    typeof entry.created_at === 'string' &&
+    isQaAnswer(entry)
+  )
+}
+
+export async function getQaHistory(
+  accessToken: string,
+  targetId: string,
+): Promise<QaHistoryEntry[]> {
+  let response: Response
+  try {
+    response = await fetch(`/api/targets/${encodeURIComponent(targetId)}/questions`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    })
+  } catch {
+    throw new TargetError(0, 'Unable to connect. Check your connection and try again.')
+  }
+  if (!response.ok) {
+    throw new TargetError(response.status, GET_MESSAGES[response.status] ?? QA_HISTORY_FALLBACK)
+  }
+  const body = await response.json()
+  if (!Array.isArray(body?.questions) || !body.questions.every(isQaHistoryEntry))
+    throw new TargetError(response.status, QA_HISTORY_FALLBACK)
+  return body.questions
 }
 
 // --- Markdown export (S3-018) ---------------------------------------------
