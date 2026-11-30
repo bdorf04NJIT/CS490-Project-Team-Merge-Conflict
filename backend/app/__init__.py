@@ -10,6 +10,7 @@ from .adapters.review_source import UnconfiguredReviewSource
 from .adapters.serpapi_source import REPRESENTATIVE_EXTRA_SORTS, SerpApiGoogleMapsSource
 from .database import init_database
 from .errors import register_error_handlers
+from .frontend import register_frontend
 from .routes import bp
 
 
@@ -68,4 +69,8 @@ def create_app(config=None):
         else UnconfiguredGemini(),
     )
     app.register_blueprint(bp)
+    # Public deployment: serve the built frontend from this same service.
+    frontend_dist = app.config.get("FRONTEND_DIST", os.environ.get("FRONTEND_DIST", "").strip())
+    if frontend_dist:
+        register_frontend(app, frontend_dist)
     return app

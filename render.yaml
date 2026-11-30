@@ -1,0 +1,30 @@
+# Render Blueprint for the public ReviewLens deployment (S3-020).
+# Create it in Render with New > Blueprint and pick this repo. Render asks for every
+# `sync: false` value once; secrets are only ever stored in Render, never in this repo.
+services:
+  - type: web
+    name: reviewlens
+    runtime: docker
+    plan: free
+    branch: main
+    autoDeploy: true
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /
+    envVars:
+      # Server-side secrets (runtime only).
+      - key: SUPABASE_URL
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: SERPAPI_API_KEY
+        sync: false
+      - key: SERPAPI_MAX_PAGES
+        value: "3"
+      # Public browser values, used as Docker build args for the frontend bundle.
+      - key: VITE_SUPABASE_URL
+        sync: false
+      - key: VITE_SUPABASE_PUBLISHABLE_KEY
+        sync: false
