@@ -57,3 +57,61 @@ test('shows a generic message and no reviews when access is denied', async () =>
   expect(alert.textContent).not.toContain('internal detail')
   expect(screen.queryByRole('listitem')).toBeNull()
 })
+
+test('loads the entire dataset across offsets and browses beyond the first 100', async () => {
+  const all = reviews(125)
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(reply(200, { reviews: all.slice(0, 100) }))
+    .mockResolvedValueOnce(reply(200, { reviews: all.slice(100) }))
+  vi.stubGlobal('fetch', fetchMock)
+  render(<ReviewList accessToken="tok" targetId="t1" refreshKey={0} />)
+
+  expect(await screen.findByRole('heading', { name: 'Saved reviews (125)' })).toBeTruthy()
+  expect(fetchMock).toHaveBeenCalledWith('/api/targets/t1/reviews?offset=100', {
+    headers: { Authorization: 'Bearer tok' },
+  })
+  await userEvent.click(screen.getByRole('button', { name: 'Browse all 125' }))
+  expect(screen.getAllByRole('listitem')).toHaveLength(100)
+  await userEvent.click(screen.getByRole('button', { name: 'Load more reviews' }))
+  expect(screen.getAllByRole('listitem')).toHaveLength(125)
+  expect(screen.getByText('Review number 124')).toBeTruthy()
+  await userEvent.click(screen.getByRole('button', { name: 'Show fewer' }))
+  expect(screen.getAllByRole('listitem')).toHaveLength(5)
+})
+
+test('retry discards partial data after a failed second page', async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(reply(200, { reviews: reviews(100) }))
+    .mockResolvedValueOnce(reply(500))
+    .mockResolvedValueOnce(reply(200, { reviews: reviews(2) }))
+  vi.stubGlobal('fetch', fetchMock)
+  render(<ReviewList accessToken="tok" targetId="t1" refreshKey={0} />)
+  expect(await screen.findByRole('alert')).toBeTruthy()
+  expect(screen.queryByRole('listitem')).toBeNull()
+  await userEvent.click(screen.getByRole('button', { name: 'Retry reviews' }))
+  expect(await screen.findByRole('heading', { name: 'Saved reviews (2)' })).toBeTruthy()
+})
+
+test('ignores a late response after switching targets and sessions', async () => {
+  let resolveOld!: (response: Response) => void
+  const old = new Promise<Response>((resolve) => {
+    resolveOld = resolve
+  })
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockReturnValueOnce(old)
+      .mockResolvedValueOnce(
+        reply(200, { reviews: [{ ...reviews(1)[0], text: 'New target review' }] }),
+      ),
+  )
+  const { rerender } = render(<ReviewList accessToken="old" targetId="t1" refreshKey={0} />)
+  rerender(<ReviewList accessToken="new" targetId="t2" refreshKey={0} />)
+  expect(await screen.findByText('New target review')).toBeTruthy()
+  resolveOld(reply(200, { reviews: reviews(1) }))
+  await old
+  expect(screen.queryByText('Review number 0')).toBeNull()
+})

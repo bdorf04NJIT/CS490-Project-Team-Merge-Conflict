@@ -217,10 +217,15 @@ export type Review = {
 
 const REVIEWS_FALLBACK = 'Unable to load reviews right now. Please try again.'
 
-export async function listReviews(accessToken: string, targetId: string): Promise<Review[]> {
+export async function listReviews(
+  accessToken: string,
+  targetId: string,
+  offset = 0,
+): Promise<Review[]> {
   let response: Response
+  const suffix = offset ? `?offset=${offset}` : ''
   try {
-    response = await fetch(`/api/targets/${encodeURIComponent(targetId)}/reviews`, {
+    response = await fetch(`/api/targets/${encodeURIComponent(targetId)}/reviews${suffix}`, {
       headers: { Authorization: `Bearer ${accessToken}` },
     })
   } catch {
