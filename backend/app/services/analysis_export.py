@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session
 
+from .export_naming import export_filename, format_timestamp
 from .review_summary import summarize_reviews
 from .targets import find_owned_target
 
@@ -48,21 +49,12 @@ def md_text(value):
     return _MARKDOWN_SPECIAL.sub(r"\\\1", single_line)
 
 
-def export_filename(name, kind, extension):
-    """Build a descriptive download name, e.g. ``blue-bottle-mint-plaza-analysis.md``."""
-    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:80].strip("-")
-    return f"{slug or 'reviewlens'}-{kind}.{extension}"
-
-
-def _timestamp(value):
-    if value.tzinfo is None:
-        # SQLite drops tzinfo; every timestamp in the models is written in UTC.
-        value = value.replace(tzinfo=UTC)
-    return value.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
-
-
-def _iso_timestamp(text):
-    return _timestamp(datetime.fromisoformat(text))
+def _export_details(exported_at, latest_run):
+    """Opening line: when the file was made and how fresh its review data is (S3-019)."""
+    line = f"ReviewLens analysis export. Exported {format_timestamp(exported_at)}."
+    if latest_run is not None:
+        line += f" Review data as of {format_timestamp(latest_run['completed_at'])}."
+    return [line]
 
 
 def _source_section(target):
@@ -72,7 +64,7 @@ def _source_section(target):
         "",
         f"- **Review platform:** {md_text(platform)}",
         f"- **Source URL:** {md_text(target.source_url)}",
-        f"- **Analysis created:** {_timestamp(target.created_at)}",
+        f"- **Analysis created:** {format_timestamp(target.created_at)}",
     ]
 
 
@@ -108,7 +100,7 @@ def _latest_run_lines(run):
         return [*lines, "Reviews have not been ingested for this analysis yet."]
     lines += [
         f"- **Status:** {STATUS_LABELS.get(run['status'], md_text(run['status']))}",
-        f"- **Completed:** {_iso_timestamp(run['completed_at'])}",
+        f"- **Completed:** {format_timestamp(run['completed_at'])}",
         f"- **Records received:** {run['total_count']}",
         f"- **New reviews added:** {run['imported_count']}",
     ]
@@ -146,7 +138,7 @@ def export_analysis_markdown(engine, *, owner_id, target_id, now=None):
     lines = [
         f"# {md_text(target.name)}",
         "",
-        f"ReviewLens analysis export. Exported {_timestamp(exported_at)}.",
+        *_export_details(exported_at, summary["latest_ingestion"]),
         "",
         *_source_section(target),
         "",
@@ -159,4 +151,4 @@ def export_analysis_markdown(engine, *, owner_id, target_id, now=None):
         *_qa_section(),
         "",
     ]
-    return export_filename(target.name, "analysis", "md"), "\n".join(lines)
+    return export_filename(target.name, "analysis"), "\n".join(lines)
