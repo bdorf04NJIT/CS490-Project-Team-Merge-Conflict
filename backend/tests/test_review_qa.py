@@ -106,6 +106,18 @@ def seed_reviews(engine, target_id, specs, *, owner_id="user-a"):
             )
 
 
+def without_saved_fields(result):
+    """Check the S3-006 saved-entry fields are present, then return the reply without them.
+
+    Every successful reply is saved, so it carries the new entry's id and timestamp; the
+    exact-dict asserts below compare the rest of the reply unchanged.
+    """
+    rest = dict(result)
+    assert rest.pop("id").isdigit()
+    assert isinstance(rest.pop("created_at"), str)
+    return rest
+
+
 # --- _question validation ------------------------------------------------------------------
 
 
@@ -173,7 +185,7 @@ def test_answer_question_returns_parsed_reply_and_passes_reviews_to_model(engine
         engine, gemini, owner_id="user-a", target_id="a", payload={"question": "How is it?"}
     )
 
-    assert result == {
+    assert without_saved_fields(result) == {
         "status": "answered",
         "answer": "Good coffee.",
         "review_ids": ["r1"],
@@ -312,7 +324,7 @@ def test_owner_can_ask_a_question_over_api(qa_client, auth_header):
         headers=auth_header("user-a"),
     )
     assert response.status_code == 200
-    assert response.get_json() == {
+    assert without_saved_fields(response.get_json()) == {
         "status": "answered",
         "answer": "Mixed.",
         "review_ids": [],
@@ -579,7 +591,7 @@ def test_controlled_insufficient_evidence_reply_is_passed_through(engine):
         engine, gemini, owner_id="user-a", target_id="a", payload={"question": "q"}
     )
 
-    assert result == {
+    assert without_saved_fields(result) == {
         "status": "insufficient_evidence",
         "answer": "The reviews do not say.",
         "review_ids": [],
@@ -650,7 +662,7 @@ def test_supported_answer_cites_the_reviews_it_is_based_on(engine):
         ' "review_ids": ["slow-1", "slow-2"]}',
     )
 
-    assert result == {
+    assert without_saved_fields(result) == {
         "status": "answered",
         "answer": "Two reviewers complain about slow service.",
         "review_ids": ["slow-1", "slow-2"],
@@ -795,7 +807,7 @@ def test_unmentioned_topic_returns_insufficient_evidence(engine):
         question="Do customers think the parking lot is safe at night?",
     )
 
-    assert result == {
+    assert without_saved_fields(result) == {
         "status": "insufficient_evidence",
         "answer": "The reviews do not mention the parking lot.",
         "review_ids": [],

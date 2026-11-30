@@ -244,8 +244,8 @@ def save_as_target(engine, *, owner_id, target_id, name):
     The copy receives a new identity and begins with the source's current persisted
     review dataset. Reviews are copied as new rows anchored to a fresh ingestion run
     on the copy, so the copy is fully independent of the source: renaming, deleting,
-    or re-ingesting it never touches the original. Q&A history is not persisted yet
-    (S3-006), so there is nothing to copy; this will be revisited when it exists.
+    or re-ingesting it never touches the original. Saved Q&A history (S3-006) is not
+    copied: the copy starts with an empty history and the source keeps its own.
     """
     new_name = validate_new_name(name)
     with Session(engine) as session, session.begin():
