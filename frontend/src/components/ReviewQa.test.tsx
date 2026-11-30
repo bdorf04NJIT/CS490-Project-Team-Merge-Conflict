@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, test, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import ReviewQa from './ReviewQa'
 
@@ -217,7 +217,12 @@ test('lets the user open the reviews an answer is based on', async () => {
 
   const toggle = await screen.findByRole('button', { name: 'View the 2 matching reviews' })
   expect(toggle.getAttribute('aria-expanded')).toBe('false')
-  expect(screen.queryByText('We waited 40 minutes.')).toBeNull()
+  expect(screen.queryByRole('region', { name: 'Reviews this answer is based on (2)' })).toBeNull()
+  expect(
+    within(screen.getByRole('region', { name: 'Supporting evidence' })).getByText(
+      'We waited 40 minutes.',
+    ),
+  ).toBeTruthy()
 
   await userEvent.click(toggle)
 
@@ -227,13 +232,18 @@ test('lets the user open the reviews an answer is based on', async () => {
   expect(panel.textContent).toContain('Ana')
   expect(panel.textContent).toContain('2026-10-01')
   expect(panel.textContent).toContain('Service was so slow.')
-  expect(screen.getByRole('img', { name: '2 out of 5 stars' })).toBeTruthy()
+  expect(within(panel).getByRole('img', { name: '2 out of 5 stars' })).toBeTruthy()
   // Clearly distinguished from the complete review dataset.
   expect(panel.textContent).toContain('out of the 50 it read')
   expect(panel.textContent).toContain('This is not the complete review dataset')
 
   await userEvent.click(screen.getByRole('button', { name: 'Hide matching reviews' }))
-  expect(screen.queryByText('We waited 40 minutes.')).toBeNull()
+  expect(screen.queryByRole('region', { name: 'Reviews this answer is based on (2)' })).toBeNull()
+  expect(
+    within(screen.getByRole('region', { name: 'Supporting evidence' })).getByText(
+      'We waited 40 minutes.',
+    ),
+  ).toBeTruthy()
 })
 
 test('uses singular wording for one matching review', async () => {
@@ -265,6 +275,7 @@ test.each([
 
   expect(await screen.findByText(answer)).toBeTruthy()
   expect(screen.queryByRole('button', { name: /matching review/ })).toBeNull()
+  expect(screen.queryByRole('region', { name: 'Supporting evidence' })).toBeNull()
 })
 
 test('offers no matching reviews when the backend sends none', async () => {
@@ -276,6 +287,7 @@ test('offers no matching reviews when the backend sends none', async () => {
 
   expect(await screen.findByText('Slow.')).toBeTruthy()
   expect(screen.queryByRole('button', { name: /matching review/ })).toBeNull()
+  expect(screen.queryByRole('region', { name: 'Supporting evidence' })).toBeNull()
 })
 
 test('rejects an answer with malformed matching reviews', async () => {
