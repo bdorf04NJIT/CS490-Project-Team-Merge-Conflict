@@ -67,7 +67,8 @@ beforeEach(() => {
       return Promise.resolve(reply({ ...target, latest_ingestion: { status: 'succeeded' } }))
     if (m[2] === 'summary') return Promise.resolve(reply(datasets[id].summary))
     if (m[2] === 'reviews') return Promise.resolve(reply({ reviews: [datasets[id].review] }))
-    if (init?.method !== 'POST') throw new Error('Expected Q&A request')
+    // S3-007: GET is the saved history, which this fake backend does not keep.
+    if (init?.method !== 'POST') return Promise.resolve(reply({ questions: [] }))
     return Promise.resolve(
       reply({
         status: 'answered',

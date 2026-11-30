@@ -11,6 +11,15 @@ function reply(status: number, body: unknown) {
   return { ok: status >= 200 && status < 300, status, json: async () => body } as Response
 }
 
+// S3-007: the form loads saved history (GET) on mount. Answer only the question POST
+// with `answer`; the history GET returns `history` (empty by default).
+function askFetch(answer: Response | Error, history: unknown[] = []) {
+  return vi.fn((_url: string, init?: RequestInit) => {
+    if (init?.method !== 'POST') return Promise.resolve(reply(200, { questions: history }))
+    return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer)
+  })
+}
+
 async function ask(question: string) {
   await userEvent.type(screen.getByLabelText('Your question'), question)
   await userEvent.click(screen.getByRole('button', { name: 'Ask' }))
@@ -33,7 +42,7 @@ test.each([
     review_ids: [],
     reviews_considered: 5,
   }
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(200, body)))
+  vi.stubGlobal('fetch', askFetch(reply(200, body)))
   render(<ReviewQa accessToken="tok" targetId="t1" targetName="Joe's Coffee" />)
 
   await ask(question)
@@ -51,7 +60,7 @@ test('a comparison the reviews support is answered, not labelled as a refusal', 
     review_ids: ['r1'],
     reviews_considered: 5,
   }
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(200, body)))
+  vi.stubGlobal('fetch', askFetch(reply(200, body)))
   render(<ReviewQa accessToken="tok" targetId="t1" targetName="Joe's Coffee" />)
 
   await ask('How do reviewers compare it to Bean Barn?')
@@ -68,7 +77,7 @@ test('an insufficient-evidence reply keeps its own label, not the refusal label'
     review_ids: [],
     reviews_considered: 5,
   }
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(200, body)))
+  vi.stubGlobal('fetch', askFetch(reply(200, body)))
   render(<ReviewQa accessToken="tok" targetId="t1" targetName="Joe's Coffee" />)
 
   await ask('Is parking easy?')

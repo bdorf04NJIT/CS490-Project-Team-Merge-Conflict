@@ -343,7 +343,7 @@ export default function TargetWorkspace({
           {ingestion ? (
             <>
               <div className="rounded-xl border border-indigo-100 bg-indigo-50/40 p-5 shadow-xs">
-                {/* Keyed by target so a switch always starts with an empty question and answer. */}
+                {/* Keyed by target so a switch starts fresh with only that target's saved Q&A history. */}
                 <ReviewQaGate
                   key={targetId}
                   accessToken={accessToken}

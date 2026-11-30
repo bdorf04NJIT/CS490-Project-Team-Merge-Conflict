@@ -8,6 +8,15 @@ function reply(status: number, body: unknown = {}) {
   return { ok: status >= 200 && status < 300, status, json: async () => body } as Response
 }
 
+// S3-007: the form loads saved history (GET) on mount. Answer only the question POST
+// with `answer`; the history GET returns `history` (empty by default).
+function askFetch(answer: Response | Error, history: unknown[] = []) {
+  return vi.fn((_url: string, init?: RequestInit) => {
+    if (init?.method !== 'POST') return Promise.resolve(reply(200, { questions: history }))
+    return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer)
+  })
+}
+
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
@@ -26,7 +35,7 @@ test('submits the question to the target and shows the answer with evidence coun
     review_ids: ['a', 'b'],
     reviews_considered: 50,
   }
-  const fetchMock = vi.fn().mockResolvedValue(reply(200, body))
+  const fetchMock = askFetch(reply(200, body))
   vi.stubGlobal('fetch', fetchMock)
   render(<ReviewQa accessToken="tok" targetId="t1" />)
 
@@ -42,14 +51,18 @@ test('submits the question to the target and shows the answer with evidence coun
 })
 
 test('does not submit a blank question', async () => {
-  const fetchMock = vi.fn()
+  const fetchMock = askFetch(reply(200, {}))
   vi.stubGlobal('fetch', fetchMock)
   render(<ReviewQa accessToken="tok" targetId="t1" />)
 
   expect(screen.getByRole('button', { name: 'Ask' })).toHaveProperty('disabled', true)
   await userEvent.type(screen.getByLabelText('Your question'), '   ')
   expect(screen.getByRole('button', { name: 'Ask' })).toHaveProperty('disabled', true)
-  expect(fetchMock).not.toHaveBeenCalled()
+  // S3-007: the only request is the saved-history load; no question is sent.
+  expect(fetchMock).toHaveBeenCalledTimes(1)
+  expect(fetchMock).toHaveBeenCalledWith('/api/targets/t1/questions', {
+    headers: { Authorization: 'Bearer tok' },
+  })
 })
 
 test('shows an out-of-scope answer without an evidence count', async () => {
@@ -58,7 +71,7 @@ test('shows an out-of-scope answer without an evidence count', async () => {
     answer: 'I can only answer questions about these reviews.',
     review_ids: [],
   }
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(200, body)))
+  vi.stubGlobal('fetch', askFetch(reply(200, body)))
   render(<ReviewQa accessToken="tok" targetId="t1" />)
 
   await ask("What's the weather today?")
@@ -69,7 +82,7 @@ test('shows an out-of-scope answer without an evidence count', async () => {
 
 test('shows a generic denial for another user or unknown target', async () => {
   const body = { error: { code: 'NOT_FOUND', message: 'internal detail' } }
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(404, body)))
+  vi.stubGlobal('fetch', askFetch(reply(404, body)))
   render(<ReviewQa accessToken="tok" targetId="someone-elses" />)
 
   await ask('Anything?')
@@ -80,7 +93,7 @@ test('shows a generic denial for another user or unknown target', async () => {
 })
 
 test('rejects a malformed answer body', async () => {
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(200, { answer: 42 })))
+  vi.stubGlobal('fetch', askFetch(reply(200, { answer: 42 })))
   render(<ReviewQa accessToken="tok" targetId="t1" />)
 
   await ask('Anything?')
@@ -89,7 +102,7 @@ test('rejects a malformed answer body', async () => {
 })
 
 test('reports a network failure', async () => {
-  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')))
+  vi.stubGlobal('fetch', askFetch(new TypeError('offline')))
   render(<ReviewQa accessToken="tok" targetId="t1" />)
 
   await ask('Anything?')
@@ -110,7 +123,7 @@ test.each([
     review_ids: reviewIds,
     reviews_considered: considered,
   }
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(200, body)))
+  vi.stubGlobal('fetch', askFetch(reply(200, body)))
   render(<ReviewQa accessToken="tok" targetId="t1" />)
 
   await ask('Anything?')
@@ -120,7 +133,7 @@ test.each([
 
 test('falls back to the cited count when the total is missing', async () => {
   const body = { status: 'answered', answer: 'Answer.', review_ids: ['a', 'b'] }
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(200, body)))
+  vi.stubGlobal('fetch', askFetch(reply(200, body)))
   render(<ReviewQa accessToken="tok" targetId="t1" />)
 
   await ask('Anything?')
@@ -135,7 +148,7 @@ test('shows an answer with no valid citations without an evidence line', async (
     review_ids: [],
     reviews_considered: 50,
   }
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(200, body)))
+  vi.stubGlobal('fetch', askFetch(reply(200, body)))
   render(<ReviewQa accessToken="tok" targetId="t1" />)
 
   await ask('What do customers complain about?')
@@ -146,7 +159,7 @@ test('shows an answer with no valid citations without an evidence line', async (
 
 test('rejects an answer with an invalid reviews_considered', async () => {
   const body = { status: 'answered', answer: 'A.', review_ids: [], reviews_considered: 'many' }
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(200, body)))
+  vi.stubGlobal('fetch', askFetch(reply(200, body)))
   render(<ReviewQa accessToken="tok" targetId="t1" />)
 
   await ask('Anything?')
@@ -163,7 +176,7 @@ test('labels an insufficient-evidence answer and shows no evidence line', async 
     review_ids: [],
     reviews_considered: 5,
   }
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(200, body)))
+  vi.stubGlobal('fetch', askFetch(reply(200, body)))
   render(<ReviewQa accessToken="tok" targetId="t1" />)
 
   await ask('Do customers think the parking lot is safe at night?')
@@ -180,7 +193,7 @@ test('does not label a supported answer as not covered', async () => {
     review_ids: ['food-1'],
     reviews_considered: 5,
   }
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(200, body)))
+  vi.stubGlobal('fetch', askFetch(reply(200, body)))
   render(<ReviewQa accessToken="tok" targetId="t1" />)
 
   await ask('How is the food, and is parking easy to find?')
@@ -210,7 +223,7 @@ test('lets the user open the reviews an answer is based on', async () => {
     reviews_considered: 50,
     matching_reviews: MATCHING,
   }
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(200, body)))
+  vi.stubGlobal('fetch', askFetch(reply(200, body)))
   render(<ReviewQa accessToken="tok" targetId="t1" />)
 
   await ask('What do people complain about?')
@@ -254,7 +267,7 @@ test('uses singular wording for one matching review', async () => {
     reviews_considered: 3,
     matching_reviews: [MATCHING[0]],
   }
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(200, body)))
+  vi.stubGlobal('fetch', askFetch(reply(200, body)))
   render(<ReviewQa accessToken="tok" targetId="t1" />)
 
   await ask('Wait times?')
@@ -268,7 +281,7 @@ test.each([
   ['out_of_scope', 'I can only answer questions about these reviews.'],
 ])('offers no matching reviews for a %s answer', async (status, answer) => {
   const body = { status, answer, review_ids: [], matching_reviews: [] }
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(200, body)))
+  vi.stubGlobal('fetch', askFetch(reply(200, body)))
   render(<ReviewQa accessToken="tok" targetId="t1" />)
 
   await ask('Parking?')
@@ -280,7 +293,7 @@ test.each([
 
 test('offers no matching reviews when the backend sends none', async () => {
   const body = { status: 'answered', answer: 'Slow.', review_ids: ['a'], reviews_considered: 5 }
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(200, body)))
+  vi.stubGlobal('fetch', askFetch(reply(200, body)))
   render(<ReviewQa accessToken="tok" targetId="t1" />)
 
   await ask('Service?')
@@ -297,7 +310,7 @@ test('rejects an answer with malformed matching reviews', async () => {
     review_ids: ['a'],
     matching_reviews: [{ id: 'a', text: 'Slow.' }],
   }
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(200, body)))
+  vi.stubGlobal('fetch', askFetch(reply(200, body)))
   render(<ReviewQa accessToken="tok" targetId="t1" />)
 
   await ask('Service?')

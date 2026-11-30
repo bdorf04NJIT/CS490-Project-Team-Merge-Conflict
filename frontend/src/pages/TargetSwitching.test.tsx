@@ -25,7 +25,7 @@ function reply(status: number, body: unknown = {}) {
 }
 
 function fakeBackend(fetchMock: ReturnType<typeof vi.fn>) {
-  fetchMock.mockImplementation((url: string) => {
+  fetchMock.mockImplementation((url: string, init?: RequestInit) => {
     if (url === '/api/targets') return Promise.resolve(reply(200, { targets: [A, B] }))
     const match = /^\/api\/targets\/([^/]+)(?:\/(\w+))?$/.exec(url)
     const id = match?.[1] as 'a' | 'b' | undefined
@@ -39,6 +39,8 @@ function fakeBackend(fetchMock: ReturnType<typeof vi.fn>) {
       case 'reviews':
         return Promise.resolve(reply(200, { reviews: [] }))
       case 'questions':
+        // S3-007: GET is the saved history (empty here); POST asks a question.
+        if (init?.method !== 'POST') return Promise.resolve(reply(200, { questions: [] }))
         return Promise.resolve(reply(200, ANSWERS[id]))
       default:
         return Promise.resolve(reply(404, { error: {} }))
