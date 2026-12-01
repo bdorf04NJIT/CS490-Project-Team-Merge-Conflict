@@ -28,6 +28,7 @@ Each ReviewLens reply (answered, insufficient evidence, or out of scope) is save
 - **Evidence:** stored as stable review-id references, not copied review text. On read (`GET /api/targets/{id}/questions`) the ids are resolved only against that analysis's own reviews; ids that no longer resolve are dropped. Evidence therefore shows the review's current persisted text, for example after a refresh.
 - **Ownership:** an entry has no owner column; it belongs to its target and inherits the target's owner, like a review. A non-owner gets the same 404 as a missing target.
 - **Save As:** the copy starts with an empty history; the source keeps its own.
+- **Markdown export (S3-018):** the analysis export lists the saved history in the order it was asked, with each entry's status label, answer, evidence line, and supporting reviews. It reads the same owner-scoped history as `GET /api/targets/{id}/questions`, so it never includes another analysis's or user's questions or reviews. After the history is cleared (S3-008), the export says no questions have been saved.
 - **Delete:** entries are removed with their target (see "Deleting an analysis (S3-005)" below).
 
 ## Deleting an analysis (S3-005)
