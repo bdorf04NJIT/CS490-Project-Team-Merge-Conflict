@@ -13,6 +13,7 @@ from .services.review_export import export_reviews_csv
 from .services.review_qa import answer_question
 from .services.review_storage import list_reviews
 from .services.review_summary import summarize_reviews
+from .services.review_trends import calculate_review_trends
 from .services.targets import (
     create_target,
     delete_target,
@@ -191,6 +192,16 @@ def get_target_summary(target_id):
         current_app.extensions["database"], owner_id=g.user_id, target_id=target_id
     )
     return jsonify(summary)
+
+
+@bp.get("/targets/<target_id>/trends")
+@require_auth
+def get_target_trends(target_id):
+    # Always compute from the authenticated user's persisted, owned review dataset.
+    trends = calculate_review_trends(
+        current_app.extensions["database"], owner_id=g.user_id, target_id=target_id
+    )
+    return jsonify(trends)
 
 
 @bp.post("/targets/<target_id>/questions")
