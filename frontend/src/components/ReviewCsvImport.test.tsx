@@ -31,8 +31,8 @@ async function choosePreview(previewBody: unknown = PREVIEW, status = 200) {
   vi.stubGlobal('fetch', fetchMock)
   const onFinished = vi.fn()
   render(<ReviewCsvImport accessToken="tok" targetId="t1" onFinished={onFinished} />)
+  // Choosing a file runs the preview automatically; no separate button click is needed.
   await userEvent.upload(screen.getByLabelText(/Review CSV/), sampleFile())
-  await userEvent.click(screen.getByRole('button', { name: 'Preview import' }))
   return { fetchMock, onFinished }
 }
 
@@ -42,6 +42,24 @@ afterEach(() => {
 })
 
 describe('ReviewCsvImport preview', () => {
+  it('shows the mapping in a modal dialog after a file is chosen', async () => {
+    await choosePreview()
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog.getAttribute('aria-modal')).toBe('true')
+    // The mapping controls live inside the dialog.
+    expect(within(dialog).getByLabelText(/review text/i)).toBeTruthy()
+    expect(within(dialog).getByRole('button', { name: 'Import reviews' })).toBeTruthy()
+  })
+
+  it('closes the modal with Cancel without importing', async () => {
+    const { fetchMock } = await choosePreview()
+    await screen.findByRole('dialog')
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    // Only the preview request was made; nothing was imported.
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
   it('shows detected columns, the auto-matched field, and a sample row', async () => {
     await choosePreview()
     const table = await screen.findByRole('table')
@@ -90,7 +108,6 @@ describe('ReviewCsvImport import', () => {
     const onFinished = vi.fn()
     render(<ReviewCsvImport accessToken="tok" targetId="t1" onFinished={onFinished} />)
     await userEvent.upload(screen.getByLabelText(/Review CSV/), sampleFile())
-    await userEvent.click(screen.getByRole('button', { name: 'Preview import' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Import reviews' }))
 
     const notice = await screen.findByRole('status')
@@ -121,7 +138,6 @@ describe('ReviewCsvImport import', () => {
     vi.stubGlobal('fetch', fetchMock)
     render(<ReviewCsvImport accessToken="tok" targetId="t1" onFinished={vi.fn()} />)
     await userEvent.upload(screen.getByLabelText(/Review CSV/), sampleFile())
-    await userEvent.click(screen.getByRole('button', { name: 'Preview import' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Import reviews' }))
 
     const notice = await screen.findByRole('status')
@@ -139,7 +155,6 @@ describe('ReviewCsvImport import', () => {
     const onFinished = vi.fn()
     render(<ReviewCsvImport accessToken="tok" targetId="t1" onFinished={onFinished} />)
     await userEvent.upload(screen.getByLabelText(/Review CSV/), sampleFile())
-    await userEvent.click(screen.getByRole('button', { name: 'Preview import' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Import reviews' }))
 
     expect((await screen.findByRole('alert')).textContent).toMatch(/usable/i)

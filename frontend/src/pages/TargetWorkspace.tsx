@@ -360,14 +360,17 @@ export default function TargetWorkspace({
                 )}
               </>
             )}
-            {/* S4-001: import a supplied review CSV. onFinished bumps `attempt` so the
-                persisted ingestion status, summary and review list reload after any
-                answered import, including a failed one recorded as a failed run. */}
-            <ReviewCsvImport
-              accessToken={accessToken}
-              targetId={targetId}
-              onFinished={() => setAttempt((n) => n + 1)}
-            />
+            {/* S4-001 / S4-002: CSV import belongs only to an imported analysis. A Google
+                Maps analysis gets its reviews from live ingestion, not uploads. onFinished
+                bumps `attempt` so the persisted status, summary and review list reload after
+                any answered import, including a failed one recorded as a failed run. */}
+            {isImported && (
+              <ReviewCsvImport
+                accessToken={accessToken}
+                targetId={targetId}
+                onFinished={() => setAttempt((n) => n + 1)}
+              />
+            )}
           </section>
           {/* The review summary belongs with the data, so it sits under ingestion. */}
           {ingestion && (

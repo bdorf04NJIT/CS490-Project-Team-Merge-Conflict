@@ -1,6 +1,7 @@
 """S4-002: creating and using an imported analysis (reviews from CSV, no live source)."""
 
 import io
+import json
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -109,3 +110,36 @@ def test_save_as_keeps_the_imported_kind(client, auth_header):
     body = copy.get_json()
     assert body["kind"] == "imported"
     assert body["source_url"] is None
+
+
+def test_imported_workspace_full_ui_flow_create_preview_import(client, auth_header):
+    """Mirror the UI: create imported, preview the CSV, then import with the mapping."""
+    target_id = post(client, auth_header, {"name": "Spreadsheet", "kind": "imported"}).get_json()[
+        "id"
+    ]
+    csv = b"Comment,Score\nGreat place,5\nToo loud,2\n"
+
+    preview = client.post(
+        f"/api/targets/{target_id}/ingestions/preview",
+        headers=auth_header("user-a"),
+        data={"file": (io.BytesIO(csv), "reviews.csv")},
+        content_type="multipart/form-data",
+    )
+    assert preview.status_code == 200, preview.get_json()
+    body = preview.get_json()
+    # The columns are returned so the user can map them in the dropdowns, even when the
+    # non-standard headers don't auto-match.
+    assert [c["key"] for c in body["columns"]] == ["comment", "score"]
+    mapping = {"review_text": "comment", "rating": "score"}
+
+    imported = client.post(
+        f"/api/targets/{target_id}/ingestions/import",
+        headers=auth_header("user-a"),
+        data={
+            "file": (io.BytesIO(csv), "reviews.csv"),
+            "mapping": json.dumps(mapping),
+        },
+        content_type="multipart/form-data",
+    )
+    assert imported.status_code == 201, imported.get_json()
+    assert imported.get_json()["run"]["imported_count"] == 2

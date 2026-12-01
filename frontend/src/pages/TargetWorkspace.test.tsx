@@ -40,12 +40,22 @@ describe('TargetWorkspace', () => {
     })
   })
 
-  it('offers the supplied-CSV import control alongside ingestion (S4-001)', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(200, TARGET)))
+  it('shows the CSV import control for an imported analysis (S4-001/S4-002)', async () => {
+    const imported = { ...TARGET, platform: 'imported', kind: 'imported', source_url: null }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(200, imported)))
     render(<TargetWorkspace accessToken="tok" targetId="t1" onBack={() => {}} />)
     await screen.findByRole('heading', { name: "Joe's Coffee" })
-    expect(screen.getByRole('button', { name: 'Preview import' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Import CSV' })).toBeTruthy()
     expect(screen.getByLabelText(/Review CSV/)).toBeTruthy()
+  })
+
+  it('does not show CSV import for a google_maps analysis (S4-002)', async () => {
+    const maps = { ...TARGET, kind: 'google_maps' }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(200, maps)))
+    render(<TargetWorkspace accessToken="tok" targetId="t1" onBack={() => {}} />)
+    await screen.findByRole('heading', { name: "Joe's Coffee" })
+    expect(screen.queryByRole('button', { name: 'Import CSV' })).toBeNull()
+    expect(screen.queryByLabelText(/Review CSV/)).toBeNull()
   })
 
   it('hides live ingestion for an imported analysis and shows only CSV import (S4-002)', async () => {
@@ -63,7 +73,7 @@ describe('TargetWorkspace', () => {
     expect(screen.queryByRole('button', { name: 'Start ingestion' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Refresh reviews' })).toBeNull()
     // The CSV import control is present.
-    expect(screen.getByRole('button', { name: 'Preview import' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Import CSV' })).toBeTruthy()
   })
 
   it('shows live ingestion for a google_maps analysis (S4-002)', async () => {
