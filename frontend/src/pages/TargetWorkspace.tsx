@@ -7,6 +7,7 @@ import ReviewList from '../components/ReviewList'
 import ReviewQaGate from '../components/ReviewQaGate'
 import ReviewSummary from '../components/ReviewSummary'
 import ReviewTrends from '../components/ReviewTrends'
+import ReviewChangeDetection from '../components/ReviewChangeDetection'
 import RenameAnalysis from '../components/RenameAnalysis'
 import SaveAsAnalysis from '../components/SaveAsAnalysis'
 import TargetSwitcher from '../components/TargetSwitcher'
@@ -415,6 +416,14 @@ export default function TargetWorkspace({
       </div>
       {reviewCount > 0 && (
         <ReviewTrends
+          accessToken={accessToken}
+          targetId={targetId}
+          targetName={target.name}
+          refreshKey={attempt}
+        />
+      )}
+      {reviewCount > 0 && (
+        <ReviewChangeDetection
           accessToken={accessToken}
           targetId={targetId}
           targetName={target.name}
