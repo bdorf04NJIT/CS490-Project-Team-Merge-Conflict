@@ -209,3 +209,23 @@ test('a restored answer shows its supporting evidence and matching reviews', asy
   const panel = screen.getByRole('region', { name: 'Reviews this answer is based on (2)' })
   expect(panel.textContent).toContain('Charge holds for days.')
 })
+
+test('each restored entry shows when it was asked', async () => {
+  const dated = [
+    entry('1', 'DATED: how long does the battery last?', 'DATED ANSWER.'),
+    entry('2', 'NO DATE: is the charger included?', 'NO DATE ANSWER.', {
+      created_at: 'not a date',
+    }),
+  ]
+  backend(() => Promise.resolve(reply(200, { questions: dated })))
+  render(<ReviewQa accessToken="tok" targetId="t1" targetName="Battery Barn" />)
+  await screen.findByText('DATED ANSWER.')
+
+  const [first, second] = within(historyList()).getAllByRole('article')
+  const asked = first.querySelector('time')
+  expect(asked?.getAttribute('dateTime')).toBe('2026-11-30T12:00:00+00:00')
+  expect(asked?.textContent).toMatch(/^Asked Nov 30, 2026/)
+  // An unreadable timestamp is left out rather than shown as "Invalid Date".
+  expect(second.querySelector('time')).toBeNull()
+  expect(second.textContent).not.toContain('Invalid')
+})
