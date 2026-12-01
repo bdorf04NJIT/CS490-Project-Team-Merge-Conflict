@@ -472,6 +472,37 @@ export async function getQaHistory(
   return body.questions
 }
 
+// --- Clear Q&A history (S3-008) ---------------------------------------------
+// Removes only the saved questions and answers of an analysis. The analysis, its source,
+// saved reviews, and summary are kept. A non-owner gets the same 404 as a missing id.
+
+const CLEAR_HISTORY_MESSAGES: Record<number, string> = {
+  401: 'Your session has expired. Please sign in again.',
+  404: "This analysis doesn't exist or you don't have access to it.",
+}
+const CLEAR_HISTORY_FALLBACK = 'Unable to clear the question history right now. Please try again.'
+
+/** Returns how many saved questions were cleared. */
+export async function clearQaHistory(accessToken: string, targetId: string): Promise<number> {
+  let response: Response
+  try {
+    response = await fetch(`/api/targets/${encodeURIComponent(targetId)}/questions`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${accessToken}` },
+    })
+  } catch {
+    throw new TargetError(0, 'Unable to connect. Check your connection and try again.')
+  }
+  if (!response.ok) {
+    throw new TargetError(
+      response.status,
+      CLEAR_HISTORY_MESSAGES[response.status] ?? CLEAR_HISTORY_FALLBACK,
+    )
+  }
+  const body = await response.json().catch(() => null)
+  return typeof body?.cleared === 'number' ? body.cleared : 0
+}
+
 // --- Markdown export (S3-018) ---------------------------------------------
 // The export needs the bearer token, so it can't be a plain link. Fetch it, then hand
 // the browser a temporary object URL to save under the server-chosen filename.

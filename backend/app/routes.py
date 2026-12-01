@@ -4,7 +4,7 @@ from .auth import require_auth
 from .services.analysis_export import export_analysis_markdown
 from .services.export_naming import attachment_headers
 from .services.ingestion import import_supplied_reviews, start_ingestion
-from .services.qa_history import list_history
+from .services.qa_history import clear_history, list_history
 from .services.review_export import export_reviews_csv
 from .services.review_qa import answer_question
 from .services.review_storage import list_reviews
@@ -179,6 +179,18 @@ def get_target_questions(target_id):
         current_app.extensions["database"], owner_id=g.user_id, target_id=target_id
     )
     return jsonify(questions=history)
+
+
+@bp.delete("/targets/<target_id>/questions")
+@require_auth
+def clear_target_questions(target_id):
+    # S3-008: clear an analysis's saved Q&A history without deleting the analysis, its
+    # reviews, or its summary. Ownership is checked inside clear_history; a non-owner gets
+    # the same 404 as a missing id, and nothing is deleted.
+    cleared = clear_history(
+        current_app.extensions["database"], owner_id=g.user_id, target_id=target_id
+    )
+    return jsonify(cleared=cleared)
 
 
 @bp.get("/targets/<target_id>/exports/csv")
