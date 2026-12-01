@@ -9,6 +9,7 @@ from .services.ingestion import (
     start_ingestion,
 )
 from .services.qa_history import clear_history, list_history
+from .services.review_changes import calculate_review_changes
 from .services.review_export import export_reviews_csv
 from .services.review_qa import answer_question
 from .services.review_storage import list_reviews
@@ -202,6 +203,23 @@ def get_target_trends(target_id):
         current_app.extensions["database"], owner_id=g.user_id, target_id=target_id
     )
     return jsonify(trends)
+
+
+@bp.get("/targets/<target_id>/trends/changes")
+@require_auth
+def get_target_review_changes(target_id):
+    from .errors import ValidationError
+
+    windows = request.args.getlist("window")
+    if len(windows) > 1 or (windows and windows[0] not in {"1", "3", "6"}):
+        raise ValidationError("Choose a comparison window of 1, 3, or 6 months.")
+    result = calculate_review_changes(
+        current_app.extensions["database"],
+        owner_id=g.user_id,
+        target_id=target_id,
+        window_months=int(windows[0]) if windows else 3,
+    )
+    return jsonify(result)
 
 
 @bp.post("/targets/<target_id>/questions")
