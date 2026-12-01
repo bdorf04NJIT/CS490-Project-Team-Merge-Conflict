@@ -14,7 +14,7 @@ Ownership comes from the target (there is no owner column): both functions start
 ``find_owned_target``, so a missing or foreign target is the usual 404.
 """
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from ..models import QaEntry, Review
@@ -87,3 +87,17 @@ def list_history(engine, *, owner_id, target_id):
                 }
             )
         return history
+
+
+def clear_history(engine, *, owner_id, target_id):
+    """Delete every saved Q&A entry of an owned target; return how many were removed (S3-008).
+
+    Only ``qa_entries`` rows of this target are deleted. The AnalysisTarget, its source
+    URL, saved reviews, ingestion runs, and therefore the summary are not touched, and
+    other analyses' history is never matched. A missing or foreign target is the usual
+    404, raised before anything is deleted.
+    """
+    with Session(engine) as session, session.begin():
+        find_owned_target(session, owner_id=owner_id, target_id=target_id)
+        result = session.execute(delete(QaEntry).where(QaEntry.target_id == target_id))
+        return result.rowcount
