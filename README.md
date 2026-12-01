@@ -124,6 +124,13 @@ On pull requests, both jobs also run a changed-code coverage gate. See
 
 If a PR fails on **Format check**, run the format command for that side and push again.
 
+## Deployment
+
+The public app runs as one Render web service built from the root [`Dockerfile`](Dockerfile)
+and [`render.yaml`](render.yaml). Flask serves both the API and the built frontend, so the
+browser uses one origin. Secrets are set in the Render dashboard, never in the repo. Merging
+to `main` redeploys. See the [deployment guide](docs/deployment.md).
+
 ## Team docs
 
 - [Coding standards](docs/coding-standards.md)
@@ -131,6 +138,7 @@ If a PR fails on **Format check**, run the format command for that side and push
 - [Data and security guardrails](docs/data-and-security-guardrails.md)
 - [AI-assisted development and review](docs/ai-assisted-development.md)
 - [Local setup guide](docs/local-env-setup-guide.md)
+- [Public deployment](docs/deployment.md)
 - [Review ingestion](docs/review-ingestion-source.md)
 - [SerpApi key management](docs/serpapi-key-management.md)
 - [Changed-code coverage gate](docs/coverage-gate.md)
