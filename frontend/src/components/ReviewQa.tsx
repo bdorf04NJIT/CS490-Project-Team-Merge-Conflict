@@ -222,6 +222,20 @@ function ReviewQaForContext({ accessToken, targetId, targetName }: Props) {
   )
 }
 
+const askedFormat = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' })
+
+/** When the question was saved, so restored history shows it came from earlier. */
+function AskedAt({ value }: { value?: string }) {
+  if (!value) return null
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return null
+  return (
+    <time dateTime={value} className="text-xs text-slate-500">
+      Asked {askedFormat.format(date)}
+    </time>
+  )
+}
+
 /**
  * One question with ReviewLens's reply. Only the answer just received is announced
  * (`announce`); restored history is read on demand, not all at once.
@@ -233,7 +247,10 @@ function QaEntryView({ entry, announce }: { entry: QaItem; announce: boolean }) 
       aria-labelledby={headingId}
       className="mt-4 rounded-lg border border-slate-200 p-4 text-sm"
     >
-      <p className="text-xs font-medium text-slate-500">You asked</p>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <p className="text-xs font-medium text-slate-500">You asked</p>
+        <AskedAt value={entry.created_at} />
+      </div>
       <h5 id={headingId} className="mt-1 font-medium whitespace-pre-wrap text-slate-900">
         {entry.question}
       </h5>
