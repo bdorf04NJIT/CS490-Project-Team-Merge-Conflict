@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import DeleteAnalysis from '../components/DeleteAnalysis'
 import ExportAnalysis from '../components/ExportAnalysis'
 import IngestionStatus from '../components/IngestionStatus'
+import ReviewCsvImport from '../components/ReviewCsvImport'
 import ReviewList from '../components/ReviewList'
 import ReviewQaGate from '../components/ReviewQaGate'
 import ReviewSummary from '../components/ReviewSummary'
@@ -337,6 +338,14 @@ export default function TargetWorkspace({
                 {ingestRequest.message}
               </p>
             )}
+            {/* S4-001: import a supplied review CSV. onFinished bumps `attempt` so the
+                persisted ingestion status, summary and review list reload after any
+                answered import, including a failed one recorded as a failed run. */}
+            <ReviewCsvImport
+              accessToken={accessToken}
+              targetId={targetId}
+              onFinished={() => setAttempt((n) => n + 1)}
+            />
           </section>
           {/* The review summary belongs with the data, so it sits under ingestion. */}
           {ingestion && (
