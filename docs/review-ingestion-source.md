@@ -1,9 +1,13 @@
 # ReviewLens Sprint 1 — Google Maps review acquisition
 
-The application supports **one review platform: Google Maps**, with two acquisition methods.
+The application supports two kinds of analysis (S4-002): a **Google Maps** analysis, which
+has a place URL and two acquisition methods below, and an **imported** analysis, which has no
+URL and takes reviews only from supplied CSV uploads. See
+[imported analyses](imported-analysis-kind.md). The two acquisition methods for getting
+reviews into any analysis:
 
 1. **Live retrieval:** For full Google Maps place links containing a `data_id` or a `place_id`, configure the backend-only `SERPAPI_API_KEY` in `backend/.env`. The existing **Start ingestion** button makes a bodyless `POST /api/targets/{id}/ingestions`. The Flask service checks ownership and the saved URL before calling SerpApi's structured Google Maps Reviews API. Shortened `maps.app.goo.gl` links are not automatically resolved: use a full place link.
-2. **Supplied data:** A signed-in user may import an authentic CSV export of Google Maps reviews using the `POST /api/targets/{id}/ingestions/import` multipart endpoint with a `file` field. This is an explicit *user-supplied import* and must never be represented as data independently fetched by the app. Required CSV headers are `review_text` and `rating` (aliases `text`/`review` and `stars` supported). Optional columns: `reviewer_name`, `review_date`, `source_review_id`, `review_url`.
+2. **Supplied data:** A signed-in user may import an authentic CSV export of Google Maps reviews. As of **S4-001** this is a two-step flow: first **preview** the file with the `POST /api/targets/{id}/ingestions/preview` multipart endpoint (`file` field), which returns the detected columns, an auto-proposed column mapping, which required fields still need a column, and up to 5 verbatim sample rows **without saving anything**. Then **import** with `POST /api/targets/{id}/ingestions/import` (multipart `file`, plus an optional JSON `mapping` form field of `{canonical_field: column_key}`). The import remains an explicit *user-supplied import* and must never be represented as data independently fetched by the app. Canonical fields are `review_text` and `rating` (required) plus optional `reviewer_name`, `review_date`, `source_review_id`, `review_url`, `source_name`. The parser auto-matches common header aliases (`text`/`review`/`snippet`/`content` for text; `stars`/`review_rating` for rating), so a straightforward Google Maps export imports with the proposed mapping unchanged. A mapping lets a user import a CSV whose columns have different names by pointing each required field at the right column; two fields may not share one column, and both required fields must be mapped or the import is rejected `400` with per-field messages. Importing with no `mapping` keeps the original blind-upload behavior. The two requests are stateless: the client re-uploads the same file with the confirmed mapping, so no unvalidated upload is held server-side. The preview and mapping only rename inputs; normalization, per-record validation, skip-reason categories, dedup, and run recording are unchanged. See [CSV import preview and mapping](csv-import-preview-mapping.md).
 
 The backend does not fabricate records. Each successful Review contains written text and a 1–5 rating. Invalid individual records are skipped; an import that contains some valid and some invalid records is marked `partial`. A completely unusable file is `failed`. Counts and latest run state come from persisted database records, not Gemini or hardcoded values. Prior valid reviews are not erased if another ingestion fails.
 
@@ -64,8 +68,10 @@ Identity is scoped to one analysis target. The same review in two different targ
 
 ## Acceptance test order
 
-1. Register or log in with User A; create a Google Maps analysis target.
-2. Import a genuine CSV export using the Review CSV control, or add the private SerpApi key and use a full Google Maps place URL.
+1. Register or log in with User A. Either create an **imported** analysis (name only) and use
+   the CSV import control, or create a **Google Maps** analysis with a full place URL.
+2. Import a CSV of reviews using the CSV import control, or (for a Google Maps analysis) add
+   the private SerpApi key and use a full Google Maps place URL.
 3. Confirm an ingestion run reports `succeeded` or `partial`; reload the workspace and confirm it retains the result.
 4. Query `/api/targets/{id}/reviews` as User A and confirm stored text and ratings.
 5. Log in as User B. Attempt to read or ingest User A's target directly by ID; both must return 404 with no data leaked.

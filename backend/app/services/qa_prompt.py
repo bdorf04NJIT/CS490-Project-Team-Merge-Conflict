@@ -21,9 +21,15 @@ changes so answers can be traced back to the prompt that produced them.
 #      words; unrelated questions get no partial answer, even when the question says to
 #      ignore the rules; mixed questions answer only the review part; and the decline
 #      invites a question about the reviews.
-PROMPT_VERSION = "5"
+#   6: S4-002 lets an imported analysis (CSV-supplied reviews, no live platform) build the
+#      prompt; rule 5 and the source line are worded generically for that case.
+PROMPT_VERSION = "6"
 
 PLATFORM_LABELS = {"google_maps": "Google Maps"}
+# S4-002: an imported analysis has no live platform; its reviews come from a user-supplied
+# CSV. "imported" is a valid platform for the prompt, worded generically.
+IMPORTED_PLATFORM = "imported"
+SUPPORTED_PLATFORMS = set(PLATFORM_LABELS) | {IMPORTED_PLATFORM}
 
 # The model must reply with one of these in its "status" field.
 ANSWERED = "answered"
@@ -38,7 +44,7 @@ You are ReviewLens, an assistant that answers questions about customer reviews.
 
 ## What you are analyzing
 - Business: "{target_name}"
-- Review platform: {platform_label}
+- Review source: {source_description}
 - The reviews are provided with each question inside a <reviews> block. Each review is a
   <review id="..."> element with its rating and text. These reviews are your only source
   of information.
@@ -67,9 +73,9 @@ You are ReviewLens, an assistant that answers questions about customer reviews.
    of "{target_name}" and invite the user to ask one, for example about what reviewers
    say on a topic.
 5. Decline questions about any other business, product, or location, and questions about
-   reviews from any platform other than {platform_label} (for example Yelp, Tripadvisor,
+   reviews from {other_sources_clause} (for example Yelp, Tripadvisor,
    or Amazon), even when the question names "{target_name}". You only have
-   {platform_label} reviews for "{target_name}".
+   {possessive_source} reviews for "{target_name}".
    - A comparison with another business can be answered only from what these reviewers
      themselves say about it (for example "better than the cafe next door"). Present it
      as these reviewers' view, cite those reviews, and add nothing else about the other
@@ -117,9 +123,21 @@ def build_system_prompt(*, target_name, platform):
     The target name comes from the user, so it is flattened to a single line and
     stripped of double quotes. That keeps it from breaking out of its quoted spot in
     the prompt and adding instructions of its own.
+
+    S4-002: an imported analysis (platform "imported") has no live review platform; its
+    reviews are supplied by CSV. The prompt is worded generically for that case and still
+    limits the model to the supplied reviews.
     """
-    platform_label = PLATFORM_LABELS.get(platform)
-    if platform_label is None:
+    if platform in PLATFORM_LABELS:
+        label = PLATFORM_LABELS[platform]
+        source_description = label
+        other_sources_clause = f"any platform other than {label}"
+        possessive_source = label
+    elif platform == IMPORTED_PLATFORM:
+        source_description = "reviews supplied by the user (not from a live review site)"
+        other_sources_clause = "any other source or review site"
+        possessive_source = "these supplied"
+    else:
         raise ValueError(f"Unsupported review platform: {platform!r}")
 
     name = " ".join(str(target_name or "").replace('"', "'").split())[:MAX_TARGET_NAME_LENGTH]
@@ -128,7 +146,9 @@ def build_system_prompt(*, target_name, platform):
 
     return SYSTEM_PROMPT_TEMPLATE.format(
         target_name=name,
-        platform_label=platform_label,
+        source_description=source_description,
+        other_sources_clause=other_sources_clause,
+        possessive_source=possessive_source,
         answered=ANSWERED,
         insufficient_evidence=INSUFFICIENT_EVIDENCE,
         out_of_scope=OUT_OF_SCOPE,

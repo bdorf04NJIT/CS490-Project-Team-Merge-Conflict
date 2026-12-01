@@ -25,6 +25,10 @@ class AnalysisTarget(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     owner_id: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
+    # S4-002: platform doubles as the analysis kind signal. 'google_maps' pulls live reviews
+    # via SerpApi and carries a real source_url; 'imported' takes reviews only from supplied
+    # CSV uploads and stores a sentinel URL (the service blanks it in API responses). Kept in
+    # the existing platform column so no schema migration is needed on the shared database.
     platform: Mapped[str] = mapped_column(String(100), nullable=False)
     source_url: Mapped[str] = mapped_column(String(2048), nullable=False)
     created_at: Mapped[datetime] = mapped_column(

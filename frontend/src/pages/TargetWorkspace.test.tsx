@@ -40,6 +40,84 @@ describe('TargetWorkspace', () => {
     })
   })
 
+  it('shows the CSV import control for an imported analysis (S4-001/S4-002)', async () => {
+    const imported = { ...TARGET, platform: 'imported', kind: 'imported', source_url: null }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(200, imported)))
+    render(<TargetWorkspace accessToken="tok" targetId="t1" onBack={() => {}} />)
+    await screen.findByRole('heading', { name: "Joe's Coffee" })
+    expect(screen.getByRole('button', { name: 'Import CSV' })).toBeTruthy()
+    expect(screen.getByLabelText(/Review CSV/)).toBeTruthy()
+  })
+
+  it('does not show CSV import for a google_maps analysis (S4-002)', async () => {
+    const maps = { ...TARGET, kind: 'google_maps' }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(200, maps)))
+    render(<TargetWorkspace accessToken="tok" targetId="t1" onBack={() => {}} />)
+    await screen.findByRole('heading', { name: "Joe's Coffee" })
+    expect(screen.queryByRole('button', { name: 'Import CSV' })).toBeNull()
+    expect(screen.queryByLabelText(/Review CSV/)).toBeNull()
+  })
+
+  it('an imported analysis with no reviews invites a first import (S4-002)', async () => {
+    const imported = { ...TARGET, kind: 'imported', platform: 'imported', source_url: null }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(200, imported)))
+    render(<TargetWorkspace accessToken="tok" targetId="t1" onBack={() => {}} />)
+    await screen.findByRole('heading', { name: "Joe's Coffee" })
+    expect(screen.getByRole('heading', { name: 'Add reviews' })).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Import more reviews' })).toBeNull()
+  })
+
+  it('an imported analysis with reviews offers importing more, not a refresh (S4-002)', async () => {
+    const imported = {
+      ...TARGET,
+      kind: 'imported',
+      platform: 'imported',
+      source_url: null,
+      review_count: 10,
+      latest_ingestion: { status: 'succeeded' },
+    }
+    const fetchMock = vi.fn((url: string) =>
+      Promise.resolve(
+        url.endsWith('/summary') || url.endsWith('/reviews')
+          ? reply(200, url.endsWith('/reviews') ? { reviews: [] } : {})
+          : reply(200, imported),
+      ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    render(<TargetWorkspace accessToken="tok" targetId="t1" onBack={() => {}} />)
+    await screen.findByRole('heading', { name: "Joe's Coffee" })
+    expect(screen.getByRole('heading', { name: 'Import more reviews' })).toBeTruthy()
+    // "Refresh reviews" is Google-Maps-only wording and must not appear here.
+    expect(screen.queryByRole('button', { name: 'Refresh reviews' })).toBeNull()
+    expect(screen.queryByText(/Refresh reviews/)).toBeNull()
+  })
+
+  it('hides live ingestion for an imported analysis and shows only CSV import (S4-002)', async () => {
+    const imported = {
+      ...TARGET,
+      name: 'My spreadsheet',
+      platform: 'imported',
+      kind: 'imported',
+      source_url: null,
+    }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(200, imported)))
+    render(<TargetWorkspace accessToken="tok" targetId="t1" onBack={() => {}} />)
+    await screen.findByRole('heading', { name: 'My spreadsheet' })
+    // No live ingestion button, and no Google Maps source link.
+    expect(screen.queryByRole('button', { name: 'Start ingestion' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Refresh reviews' })).toBeNull()
+    // The CSV import control is present.
+    expect(screen.getByRole('button', { name: 'Import CSV' })).toBeTruthy()
+  })
+
+  it('shows live ingestion for a google_maps analysis (S4-002)', async () => {
+    const maps = { ...TARGET, kind: 'google_maps' }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(200, maps)))
+    render(<TargetWorkspace accessToken="tok" targetId="t1" onBack={() => {}} />)
+    await screen.findByRole('heading', { name: "Joe's Coffee" })
+    expect(screen.getByRole('button', { name: 'Start ingestion' })).toBeTruthy()
+  })
+
   it('shows the current ingestion state when one exists', async () => {
     const body = { ...TARGET, latest_ingestion: { status: 'failed' } }
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(200, body)))

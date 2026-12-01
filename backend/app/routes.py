@@ -3,7 +3,11 @@ from flask import Blueprint, Response, current_app, g, jsonify, request
 from .auth import require_auth
 from .services.analysis_export import export_analysis_markdown
 from .services.export_naming import attachment_headers
-from .services.ingestion import import_supplied_reviews, start_ingestion
+from .services.ingestion import (
+    import_supplied_reviews,
+    preview_supplied_reviews,
+    start_ingestion,
+)
 from .services.qa_history import clear_history, list_history
 from .services.review_export import export_reviews_csv
 from .services.review_qa import answer_question
@@ -111,17 +115,50 @@ def post_ingestion(target_id):
     return jsonify(result), 202
 
 
-@bp.post("/targets/<target_id>/ingestions/import")
+@bp.post("/targets/<target_id>/ingestions/preview")
 @require_auth
-def post_ingestion_import(target_id):
-    # The import service verifies target ownership BEFORE it reads upload bytes.
-    result = import_supplied_reviews(
+def post_ingestion_preview(target_id):
+    # S4-001: describe an uploaded CSV without saving. Ownership is verified before the
+    # upload bytes are read, just like the import endpoint.
+    result = preview_supplied_reviews(
         current_app.extensions["database"],
         owner_id=g.user_id,
         target_id=target_id,
         upload=lambda: request.files.get("file"),
     )
+    return jsonify(result), 200
+
+
+@bp.post("/targets/<target_id>/ingestions/import")
+@require_auth
+def post_ingestion_import(target_id):
+    # The import service verifies target ownership BEFORE it reads upload bytes.
+    # S4-001: an optional JSON `mapping` form field renames the user's columns onto the
+    # canonical review fields. Without it, the blind-upload behavior is unchanged.
+    result = import_supplied_reviews(
+        current_app.extensions["database"],
+        owner_id=g.user_id,
+        target_id=target_id,
+        upload=lambda: request.files.get("file"),
+        mapping=_mapping_arg(request.form.get("mapping")),
+    )
     return jsonify(run=result), 201
+
+
+def _mapping_arg(raw):
+    if raw is None:
+        return None
+    import json
+
+    from .errors import ValidationError
+
+    try:
+        value = json.loads(raw)
+    except (ValueError, TypeError):
+        raise ValidationError("The column mapping is not valid JSON.") from None
+    if not isinstance(value, dict):
+        raise ValidationError("The column mapping must be an object.")
+    return value
 
 
 @bp.get("/targets/<target_id>/reviews")

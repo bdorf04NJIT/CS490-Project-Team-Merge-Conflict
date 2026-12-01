@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { createTarget, PLATFORM, TargetError } from '../api/targets'
-import type { AnalysisTarget, FieldErrors } from '../api/targets'
+import type { AnalysisKind, AnalysisTarget, FieldErrors } from '../api/targets'
 import { suggestNameFromMapsUrl } from '../api/suggestName'
 
 type Props = { accessToken: string; onCreated?: () => void; onOpen?: (id: string) => void }
@@ -29,11 +29,15 @@ export default function CreateTargetForm({ accessToken, onCreated, onOpen }: Pro
   const [error, setError] = useState('')
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [created, setCreated] = useState<AnalysisTarget | null>(null)
+  // S4-002: which kind of analysis to create. Google Maps (default) needs a URL; imported
+  // needs only a name and takes reviews from CSV uploads in the workspace.
+  const [kind, setKind] = useState<AnalysisKind>('google_maps')
   const [name, setName] = useState('')
   const [sourceUrl, setSourceUrl] = useState('')
   // The last name we auto-suggested. We only replace a name we suggested,
   // never one the user typed, so the user always keeps control (S3-001).
   const [suggestedName, setSuggestedName] = useState('')
+  const isImported = kind === 'imported'
 
   function onUrlChange(value: string) {
     setSourceUrl(value)
@@ -53,13 +57,15 @@ export default function CreateTargetForm({ accessToken, onCreated, onOpen }: Pro
 
     const missing: FieldErrors = {}
     if (!trimmedName) missing.name = REQUIRED.name
-    if (!trimmedUrl) missing.source_url = REQUIRED.source_url
+    if (!isImported && !trimmedUrl) missing.source_url = REQUIRED.source_url
     setFieldErrors(missing)
     if (Object.keys(missing).length) return
 
     setBusy(true)
     try {
-      const target = await createTarget(accessToken, { name: trimmedName, sourceUrl: trimmedUrl })
+      const target = isImported
+        ? await createTarget(accessToken, { name: trimmedName, kind: 'imported' })
+        : await createTarget(accessToken, { name: trimmedName, sourceUrl: trimmedUrl })
       setCreated(target)
       onCreated?.()
     } catch (e) {
@@ -92,11 +98,15 @@ export default function CreateTargetForm({ accessToken, onCreated, onOpen }: Pro
           </div>
           <div>
             <dt className="inline font-medium">Platform: </dt>
-            <dd className="inline">{PLATFORM.label}</dd>
+            <dd className="inline">
+              {created.kind === 'imported' ? 'Imported reviews' : PLATFORM.label}
+            </dd>
           </div>
           <div>
             <dt className="inline font-medium">Source: </dt>
-            <dd className="inline break-all">{created.source_url}</dd>
+            <dd className="inline break-all">
+              {created.kind === 'imported' ? 'Imported from a CSV' : created.source_url}
+            </dd>
           </div>
         </dl>
         <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2">
@@ -117,6 +127,7 @@ export default function CreateTargetForm({ accessToken, onCreated, onOpen }: Pro
               setName('')
               setSourceUrl('')
               setSuggestedName('')
+              setKind('google_maps')
               setFieldErrors({})
             }}
           >
@@ -146,6 +157,40 @@ export default function CreateTargetForm({ accessToken, onCreated, onOpen }: Pro
         </p>
       )}
 
+      <fieldset className="mb-5">
+        <legend className="mb-2 text-sm font-medium text-slate-700">Analysis type</legend>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {(
+            [
+              { value: 'google_maps', label: 'Google Maps' },
+              { value: 'imported', label: 'Import reviews from a CSV' },
+            ] as const
+          ).map((option) => {
+            const active = kind === option.value
+            return (
+              <label
+                key={option.value}
+                className={`flex cursor-pointer items-center gap-3 rounded-lg border px-4 py-3 text-sm font-medium transition ${
+                  active
+                    ? 'border-indigo-500 bg-indigo-50 text-indigo-900 ring-3 ring-indigo-500/15'
+                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="kind"
+                  value={option.value}
+                  checked={active}
+                  onChange={() => setKind(option.value)}
+                  className="h-4 w-4 accent-indigo-600"
+                />
+                {option.label}
+              </label>
+            )
+          })}
+        </div>
+      </fieldset>
+
       <label className="mb-2 text-sm font-medium text-slate-700" htmlFor="target-name">
         Business or place name
       </label>
@@ -162,26 +207,34 @@ export default function CreateTargetForm({ accessToken, onCreated, onOpen }: Pro
       />
       <FieldMessage id="target-name-error" message={fieldErrors.name} />
 
-      <label className="mt-5 mb-2 text-sm font-medium text-slate-700" htmlFor="target-url">
-        Google Maps URL
-      </label>
-      <input
-        className={`${inputBase} ${fieldErrors.source_url ? inputBad : inputOk}`}
-        id="target-url"
-        name="source_url"
-        type="url"
-        maxLength={2048}
-        placeholder="https://www.google.com/maps/place/..."
-        value={sourceUrl}
-        onChange={(event) => onUrlChange(event.target.value)}
-        aria-invalid={Boolean(fieldErrors.source_url)}
-        aria-describedby={fieldErrors.source_url ? 'target-url-error' : undefined}
-      />
-      <FieldMessage id="target-url-error" message={fieldErrors.source_url} />
+      {isImported ? (
+        <p className="mt-5 mb-5 text-sm text-slate-500">
+          You'll upload a CSV of reviews in the workspace after creating this analysis.
+        </p>
+      ) : (
+        <>
+          <label className="mt-5 mb-2 text-sm font-medium text-slate-700" htmlFor="target-url">
+            Google Maps URL
+          </label>
+          <input
+            className={`${inputBase} ${fieldErrors.source_url ? inputBad : inputOk}`}
+            id="target-url"
+            name="source_url"
+            type="url"
+            maxLength={2048}
+            placeholder="https://www.google.com/maps/place/..."
+            value={sourceUrl}
+            onChange={(event) => onUrlChange(event.target.value)}
+            aria-invalid={Boolean(fieldErrors.source_url)}
+            aria-describedby={fieldErrors.source_url ? 'target-url-error' : undefined}
+          />
+          <FieldMessage id="target-url-error" message={fieldErrors.source_url} />
 
-      <p className="mt-5 mb-5 text-sm text-slate-500">
-        Review platform: <span className="font-medium text-slate-700">{PLATFORM.label}</span>
-      </p>
+          <p className="mt-5 mb-5 text-sm text-slate-500">
+            Review platform: <span className="font-medium text-slate-700">{PLATFORM.label}</span>
+          </p>
+        </>
+      )}
       <button
         className="w-full rounded-lg bg-indigo-600 px-4 py-3 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700 disabled:opacity-60"
         type="submit"

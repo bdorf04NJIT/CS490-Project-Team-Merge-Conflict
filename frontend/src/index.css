@@ -14,9 +14,16 @@
   button:not(:disabled) {
     cursor: pointer;
   }
+  /* A disabled control means a prerequisite isn't met (e.g. no file chosen yet), so show
+     "not-allowed", not a wait cursor. A wait cursor is only for in-progress work, which
+     is marked with aria-busy. */
   button:disabled {
-    cursor: wait;
+    cursor: not-allowed;
     opacity: 0.6;
+  }
+  [aria-busy='true'],
+  [aria-busy='true'] button:disabled {
+    cursor: wait;
   }
   button:focus-visible {
     outline: 2px solid #4f46e5;

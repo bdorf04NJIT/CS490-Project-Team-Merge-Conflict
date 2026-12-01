@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import DeleteAnalysis from '../components/DeleteAnalysis'
 import ExportAnalysis from '../components/ExportAnalysis'
 import IngestionStatus from '../components/IngestionStatus'
+import ReviewCsvImport from '../components/ReviewCsvImport'
 import ReviewList from '../components/ReviewList'
 import ReviewQaGate from '../components/ReviewQaGate'
 import ReviewSummary from '../components/ReviewSummary'
@@ -213,6 +214,9 @@ export default function TargetWorkspace({
   const ingestion = target.latest_ingestion
   const reviewCount = target.review_count ?? 0
   const isRefresh = reviewCount > 0
+  // S4-002: an imported analysis has no live source, so it hides SerpApi ingestion and the
+  // Google Maps source line and offers only CSV import.
+  const isImported = target.kind === 'imported'
 
   return (
     <section aria-labelledby="workspace-heading" className="mt-8">
@@ -265,26 +269,32 @@ export default function TargetWorkspace({
             <div>
               <dt className="font-medium text-slate-700">Review platform</dt>
               <dd className="mt-0.5 text-slate-600">
-                {target.platform === PLATFORM.id ? PLATFORM.label : target.platform}
+                {isImported
+                  ? 'Imported reviews'
+                  : target.platform === PLATFORM.id
+                    ? PLATFORM.label
+                    : target.platform}
               </dd>
             </div>
-            <div>
-              <dt className="font-medium text-slate-700">Source</dt>
-              <dd className="mt-0.5 break-all text-slate-600">
-                {/^https?:\/\//i.test(target.source_url) ? (
-                  <a
-                    className="text-indigo-600 hover:underline"
-                    href={target.source_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    {target.source_url}
-                  </a>
-                ) : (
-                  target.source_url
-                )}
-              </dd>
-            </div>
+            {!isImported && (
+              <div>
+                <dt className="font-medium text-slate-700">Source</dt>
+                <dd className="mt-0.5 break-all text-slate-600">
+                  {target.source_url && /^https?:\/\//i.test(target.source_url) ? (
+                    <a
+                      className="text-indigo-600 hover:underline"
+                      href={target.source_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {target.source_url}
+                    </a>
+                  ) : (
+                    target.source_url
+                  )}
+                </dd>
+              </div>
+            )}
             <div>
               <dt className="font-medium text-slate-700">Ingestion status</dt>
               <dd>
@@ -294,48 +304,74 @@ export default function TargetWorkspace({
           </dl>
 
           <section aria-labelledby="ingest-heading" className="mt-6">
-            <h4 id="ingest-heading" className="font-semibold text-slate-900">
-              {isRefresh ? 'Refresh reviews' : 'Ingest reviews'}
-            </h4>
-            <p id="ingest-help" className="mt-1 text-sm text-slate-500">
-              {isRefresh
-                ? `Fetch the latest reviews from this target's saved ${PLATFORM.label} source. New reviews are added to the ${plural(reviewCount, 'review')} you already have, and none are removed.`
-                : `Import reviews from this target's saved ${PLATFORM.label} source.`}
-            </p>
-            <button
-              type="button"
-              className="mt-3 w-full rounded-lg bg-indigo-600 px-4 py-3 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700 disabled:opacity-60"
-              aria-describedby="ingest-help"
-              disabled={submitting}
-              onClick={() => void handleStartIngestion(reviewCount)}
-            >
-              {isRefresh
-                ? submitting
-                  ? 'Refreshing reviews...'
-                  : 'Refresh reviews'
-                : submitting
-                  ? 'Starting ingestion...'
-                  : 'Start ingestion'}
-            </button>
-            {(ingestRequest?.state === 'accepted' || ingestRequest?.state === 'partial') && (
-              <p
-                role="status"
-                className={`mt-3 rounded-lg border px-4 py-3 text-sm ${
-                  ingestRequest.state === 'partial'
-                    ? 'border-amber-200 bg-amber-50 text-amber-900'
-                    : 'border-green-200 bg-green-50 text-green-800'
-                }`}
-              >
-                {ingestRequest.message}
-              </p>
+            {isImported ? (
+              <>
+                <h4 id="ingest-heading" className="font-semibold text-slate-900">
+                  {isRefresh ? 'Import more reviews' : 'Add reviews'}
+                </h4>
+                <p className="mt-1 text-sm text-slate-500">
+                  {isRefresh
+                    ? `This analysis has ${plural(reviewCount, 'review')} from CSV uploads. Import another CSV to add more; new rows are added and duplicates are skipped.`
+                    : 'This analysis takes reviews from CSV uploads. Import a CSV below.'}
+                </p>
+              </>
+            ) : (
+              <>
+                <h4 id="ingest-heading" className="font-semibold text-slate-900">
+                  {isRefresh ? 'Refresh reviews' : 'Ingest reviews'}
+                </h4>
+                <p id="ingest-help" className="mt-1 text-sm text-slate-500">
+                  {isRefresh
+                    ? `Fetch the latest reviews from this target's saved ${PLATFORM.label} source. New reviews are added to the ${plural(reviewCount, 'review')} you already have, and none are removed.`
+                    : `Import reviews from this target's saved ${PLATFORM.label} source.`}
+                </p>
+                <button
+                  type="button"
+                  className="mt-3 w-full rounded-lg bg-indigo-600 px-4 py-3 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700 disabled:opacity-60"
+                  aria-describedby="ingest-help"
+                  disabled={submitting}
+                  onClick={() => void handleStartIngestion(reviewCount)}
+                >
+                  {isRefresh
+                    ? submitting
+                      ? 'Refreshing reviews...'
+                      : 'Refresh reviews'
+                    : submitting
+                      ? 'Starting ingestion...'
+                      : 'Start ingestion'}
+                </button>
+                {(ingestRequest?.state === 'accepted' || ingestRequest?.state === 'partial') && (
+                  <p
+                    role="status"
+                    className={`mt-3 rounded-lg border px-4 py-3 text-sm ${
+                      ingestRequest.state === 'partial'
+                        ? 'border-amber-200 bg-amber-50 text-amber-900'
+                        : 'border-green-200 bg-green-50 text-green-800'
+                    }`}
+                  >
+                    {ingestRequest.message}
+                  </p>
+                )}
+                {ingestRequest?.state === 'error' && (
+                  <p
+                    role="alert"
+                    className="mt-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-800"
+                  >
+                    {ingestRequest.message}
+                  </p>
+                )}
+              </>
             )}
-            {ingestRequest?.state === 'error' && (
-              <p
-                role="alert"
-                className="mt-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-800"
-              >
-                {ingestRequest.message}
-              </p>
+            {/* S4-001 / S4-002: CSV import belongs only to an imported analysis. A Google
+                Maps analysis gets its reviews from live ingestion, not uploads. onFinished
+                bumps `attempt` so the persisted status, summary and review list reload after
+                any answered import, including a failed one recorded as a failed run. */}
+            {isImported && (
+              <ReviewCsvImport
+                accessToken={accessToken}
+                targetId={targetId}
+                onFinished={() => setAttempt((n) => n + 1)}
+              />
             )}
           </section>
           {/* The review summary belongs with the data, so it sits under ingestion. */}
