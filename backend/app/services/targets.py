@@ -9,8 +9,17 @@ from ..models import AnalysisTarget, IngestionRun, IngestionRunSkipReason, QaEnt
 from .review_storage import count_reviews, latest_run
 
 PLATFORM = "google_maps"
+KIND_GOOGLE_MAPS = "google_maps"
+KIND_IMPORTED = "imported"
+KINDS = {KIND_GOOGLE_MAPS, KIND_IMPORTED}
+# S4-002 (no migration): an imported analysis is marked by platform='imported'. The
+# source_url column is NOT NULL and can't be relaxed without altering the shared table, so
+# an imported analysis stores this sentinel and the API blanks it to null. The sentinel is
+# never a valid Google Maps URL, so it can't be confused with a real source.
+PLATFORM_IMPORTED = "imported"
+SENTINEL_IMPORTED_URL = "imported"
 
-ALLOWED_FIELDS = {"name", "platform", "source_url"}
+ALLOWED_FIELDS = {"name", "platform", "source_url", "kind"}
 MAX_NAME = 255
 MAX_URL = 2048
 
@@ -27,8 +36,15 @@ MESSAGES = {
     "url_long": f"The URL must be {MAX_URL} characters or fewer.",
     "url_not_maps": "Enter a Google Maps link, such as https://www.google.com/maps/place/... "
     "or https://maps.app.goo.gl/...",
+    "url_not_for_imported": "An imported analysis takes reviews only from a CSV, so it has no URL.",
     "platform": "Google Maps is the only supported review platform.",
+    "kind": "Choose either a Google Maps or an imported analysis.",
 }
+
+
+def kind_of(platform):
+    """Derive the analysis kind from the stored platform (S4-002)."""
+    return KIND_IMPORTED if platform == PLATFORM_IMPORTED else KIND_GOOGLE_MAPS
 
 
 def is_google_maps_url(url):
@@ -80,12 +96,30 @@ def validate_target(payload):
     if not isinstance(payload, dict) or not set(payload) <= ALLOWED_FIELDS:
         raise ValidationError()
 
+    # S4-002: kind defaults to google_maps, preserving the original create contract.
+    kind = payload.get("kind", KIND_GOOGLE_MAPS)
+    if kind not in KINDS:
+        raise ValidationError("Some target details need fixing.", fields={"kind": MESSAGES["kind"]})
+
     errors = {}
     name = _text(payload, "name")
     if not name:
         errors["name"] = MESSAGES["name_missing"]
     elif len(name) > MAX_NAME:
         errors["name"] = MESSAGES["name_long"]
+
+    if kind == KIND_IMPORTED:
+        # An imported analysis has no live source URL and no Google Maps platform. It stores
+        # the sentinel URL to satisfy the not-null column; the API blanks it (see _summary).
+        if _text(payload, "source_url"):
+            errors["source_url"] = MESSAGES["url_not_for_imported"]
+        if errors:
+            raise ValidationError("Some target details need fixing.", fields=errors)
+        return {
+            "name": name,
+            "platform": PLATFORM_IMPORTED,
+            "source_url": SENTINEL_IMPORTED_URL,
+        }
 
     source_url = _text(payload, "source_url")
     url_error = source_url_error(source_url)
@@ -102,11 +136,15 @@ def validate_target(payload):
 
 def _summary(row):
     # owner_id is intentionally omitted: the caller already knows it from the token.
+    # S4-002: expose the derived kind, and blank the imported sentinel URL to null so the
+    # client never sees it.
+    kind = kind_of(row.platform)
     return {
         "id": row.id,
         "name": row.name,
         "platform": row.platform,
-        "source_url": row.source_url,
+        "kind": kind,
+        "source_url": None if kind == KIND_IMPORTED else row.source_url,
         "created_at": row.created_at.isoformat(),
     }
 
@@ -192,14 +230,7 @@ def create_target(engine, *, owner_id, payload):
         target = AnalysisTarget(owner_id=owner_id, **values)
         session.add(target)
         session.flush()
-        result = {
-            "id": target.id,
-            "owner_id": target.owner_id,
-            "name": target.name,
-            "platform": target.platform,
-            "source_url": target.source_url,
-            "created_at": target.created_at.isoformat(),
-        }
+        result = {"owner_id": target.owner_id, **_summary(target)}
     return result
 
 

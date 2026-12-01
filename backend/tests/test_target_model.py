@@ -67,3 +67,12 @@ def test_database_rejects_target_missing_required_field(engine, field):
         save(engine, **{field: None})
     with Session(engine) as session:
         assert session.scalars(select(AnalysisTarget)).all() == []
+
+
+def test_imported_analysis_persists_in_the_existing_schema(engine):
+    # S4-002, no migration: an imported analysis is marked by platform='imported' and a
+    # sentinel source_url, so the existing non-null columns are satisfied.
+    target_id = save(engine, platform="imported", source_url="imported")
+    with Session(engine) as session:
+        stored = session.get(AnalysisTarget, target_id)
+    assert stored.platform == "imported"

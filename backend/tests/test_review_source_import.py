@@ -15,7 +15,7 @@ from app.errors import IngestionUnavailable, ValidationError
 
 def test_csv_reads_supplied_reviews_without_inventing_data():
     batch = parse_review_csv(b"review_text,rating,reviewer\nGreat coffee,5,Alice\nNot hot,2,Bob\n")
-    assert batch.source_kind == "google_maps_csv"
+    assert batch.source_kind == "supplied_csv"
     assert [row["review_text"] for row in batch.rows] == ["Great coffee", "Not hot"]
 
 

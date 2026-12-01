@@ -19,7 +19,7 @@ from ..adapters.short_maps_links import ShortMapsLinkError, resolve_short_maps_l
 from ..errors import AppError, IngestionFailed, IngestionUnavailable, ValidationError
 from .review_normalization import REQUIRED_FIELDS, normalize_reviews
 from .review_storage import count_reviews, persist_reviews, record_failed_run
-from .targets import find_owned_target, source_url_error
+from .targets import KIND_IMPORTED, find_owned_target, kind_of, source_url_error
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +54,12 @@ def _ensure_owner(engine, owner_id, target_id):
     with Session(engine) as session:
         target = find_owned_target(session, owner_id=owner_id, target_id=target_id)
         return target.source_url
+
+
+def _owned_target_platform(engine, owner_id, target_id):
+    with Session(engine) as session:
+        target = find_owned_target(session, owner_id=owner_id, target_id=target_id)
+        return target.platform
 
 
 def _complete_batch(engine, *, owner_id, target_id, batch):
@@ -109,6 +115,10 @@ def start_ingestion(engine, review_source, *, owner_id, target_id, payload):
     acceptance test. Real adapters return a RawReviewBatch and persist it here.
     """
     source_url = _ensure_owner(engine, owner_id, target_id)
+    if kind_of(_owned_target_platform(engine, owner_id, target_id)) == KIND_IMPORTED:
+        raise ValidationError(
+            "This analysis takes reviews only from CSV import, so there is nothing to ingest."
+        )
     if payload not in (None, {}):
         raise ValidationError(
             "Ingestion uses the target's saved source. Send an empty request body."
@@ -189,7 +199,7 @@ def _read_upload(engine, *, owner_id, target_id, upload):
             engine,
             owner_id=owner_id,
             target_id=target_id,
-            source_kind="google_maps_csv",
+            source_kind="supplied_csv",
             message=message,
         )
         raise IngestionFailed(message) from None

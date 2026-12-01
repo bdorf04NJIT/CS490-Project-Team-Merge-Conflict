@@ -1,14 +1,19 @@
 export const PLATFORM = { id: 'google_maps', label: 'Google Maps' } as const
 
+export type AnalysisKind = 'google_maps' | 'imported'
+
 export type AnalysisTarget = {
   id: string
   name: string
   platform: string
-  source_url: string
+  // S4-002: 'google_maps' (live, has a URL) or 'imported' (CSV only, source_url is null).
+  kind: AnalysisKind
+  source_url: string | null
   created_at: string
 }
 
-export type NewTarget = { name: string; sourceUrl: string }
+// A Google Maps analysis needs a URL; an imported analysis needs only a name.
+export type NewTarget = { name: string; sourceUrl?: string; kind?: AnalysisKind }
 
 export type FieldErrors = Partial<Record<'name' | 'source_url' | 'platform', string>>
 
@@ -47,16 +52,18 @@ export async function createTarget(
   accessToken: string,
   target: NewTarget,
 ): Promise<AnalysisTarget> {
+  // An imported analysis sends only name + kind (no source_url); the default Google Maps
+  // analysis sends name, platform and source_url, matching the original contract.
+  const body =
+    target.kind === 'imported'
+      ? { name: target.name, kind: 'imported' }
+      : { name: target.name, platform: PLATFORM.id, source_url: target.sourceUrl }
   let response: Response
   try {
     response = await fetch('/api/targets', {
       method: 'POST',
       headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: target.name,
-        platform: PLATFORM.id,
-        source_url: target.sourceUrl,
-      }),
+      body: JSON.stringify(body),
     })
   } catch {
     throw new TargetError(0, 'Unable to connect. Check your connection and try again.')

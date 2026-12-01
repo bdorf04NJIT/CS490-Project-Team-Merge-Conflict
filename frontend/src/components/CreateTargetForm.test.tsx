@@ -172,3 +172,40 @@ test('lets the user replace the suggested name before submitting', async () => {
   await userEvent.type(name, 'Downtown cafe')
   expect(name.value).toBe('Downtown cafe')
 })
+
+// S4-002: choosing "Import reviews from a CSV" hides the URL field and creates an
+// imported analysis from a name alone.
+test('creates an imported analysis with only a name when the import kind is chosen', async () => {
+  vi.mocked(fetch).mockResolvedValue({
+    ok: true,
+    status: 201,
+    json: async () => ({
+      id: 'imp-1',
+      name: 'My spreadsheet',
+      platform: 'imported',
+      kind: 'imported',
+      source_url: null,
+      created_at: '2026-11-01T12:00:00+00:00',
+    }),
+  } as Response)
+  render(<CreateTargetForm accessToken="user-token" />)
+  await userEvent.click(screen.getByRole('radio', { name: /import reviews from a csv/i }))
+  // The Google Maps URL field is gone for an imported analysis.
+  expect(screen.queryByLabelText('Google Maps URL')).toBeNull()
+  await userEvent.type(screen.getByLabelText('Business or place name'), 'My spreadsheet')
+  await userEvent.click(screen.getByRole('button', { name: 'Create target' }))
+
+  expect(await screen.findByRole('status')).toHaveProperty('textContent', 'Analysis target created')
+  const body = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body))
+  expect(body).toEqual({ name: 'My spreadsheet', kind: 'imported' })
+})
+
+test('does not require a URL for an imported analysis', async () => {
+  render(<CreateTargetForm accessToken="user-token" />)
+  await userEvent.click(screen.getByRole('radio', { name: /import reviews from a csv/i }))
+  await userEvent.click(screen.getByRole('button', { name: 'Create target' }))
+  // Only the name is missing; there is no URL error because imports have no URL.
+  expect(screen.getByText('Enter the business or place name.')).toBeTruthy()
+  expect(screen.queryByText('Enter the Google Maps URL for this place.')).toBeNull()
+  expect(fetch).not.toHaveBeenCalled()
+})

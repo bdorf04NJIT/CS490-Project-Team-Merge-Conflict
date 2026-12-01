@@ -64,7 +64,7 @@ export default function ReviewCsvImport({ accessToken, targetId, onFinished }: P
     setError('')
     setSummary('')
     if (!file) {
-      setError('Choose a genuine Google Maps review CSV file first.')
+      setError('Choose a CSV file of reviews first.')
       return
     }
     if (file.size > 2 * 1024 * 1024) {
@@ -124,10 +124,10 @@ export default function ReviewCsvImport({ accessToken, targetId, onFinished }: P
       aria-label="Import supplied review data"
       className="mt-6 border-t border-slate-200 pt-5"
     >
-      <h4 className="font-semibold text-slate-900">Or import supplied Google Maps reviews</h4>
+      <h4 className="font-semibold text-slate-900">Import reviews from a CSV</h4>
       <p className="mt-1 text-sm text-slate-600">
-        Upload a genuine UTF-8 CSV export, preview the columns, map them to review fields, then
-        import. Only data you provide will be imported.
+        Upload a UTF-8 CSV of reviews, preview the columns, map them to review fields, then import.
+        Only data you provide will be imported.
       </p>
 
       <form className="mt-3" onSubmit={(event) => void runPreview(event)}>

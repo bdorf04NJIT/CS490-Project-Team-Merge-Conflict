@@ -72,9 +72,7 @@ def parse_review_csv(data: bytes) -> RawReviewBatch:
             rows.append({keys[i]: row.get(header) for i, header in enumerate(reader.fieldnames)})
     except csv.Error:
         raise SourceFormatError("The CSV contains malformed quoting or rows.") from None
-    return RawReviewBatch(
-        rows=rows, source_kind="google_maps_csv", headers=tuple(reader.fieldnames)
-    )
+    return RawReviewBatch(rows=rows, source_kind="supplied_csv", headers=tuple(reader.fieldnames))
 
 
 def _match_field(key: str) -> str | None:

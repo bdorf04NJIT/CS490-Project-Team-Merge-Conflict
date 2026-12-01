@@ -65,7 +65,7 @@ def test_empty_list_for_user_without_targets(client, auth_header):
 def test_list_returns_display_fields_and_omits_owner(client, auth_header):
     make_target(client, auth_header, "user-a", "A one")
     target = client.get("/api/targets", headers=auth_header("user-a")).get_json()["targets"][0]
-    assert set(target) == {"id", "name", "platform", "source_url", "created_at"}
+    assert set(target) == {"id", "name", "platform", "kind", "source_url", "created_at"}
     assert target["name"] == "A one"
     assert target["platform"] == "google_maps"
     assert target["source_url"] == SOURCE_URL

@@ -32,6 +32,7 @@ def test_owner_opens_their_target_workspace(client, auth_header):
         "id",
         "name",
         "platform",
+        "kind",
         "source_url",
         "created_at",
         "latest_ingestion",
