@@ -47,7 +47,7 @@ def engine():
     eng.dispose()
 
 
-def make_target(engine, *, owner_id="user-a", target_id="a"):
+def make_target(engine, *, owner_id="user-a", target_id="a", platform="google_maps"):
     from app.models import AnalysisTarget
 
     with Session(engine) as session, session.begin():
@@ -56,8 +56,8 @@ def make_target(engine, *, owner_id="user-a", target_id="a"):
                 id=target_id,
                 owner_id=owner_id,
                 name=target_id.upper(),
-                platform="google_maps",
-                source_url=SOURCE_URL,
+                platform=platform,
+                source_url=SOURCE_URL if platform == "google_maps" else "imported",
             )
         )
     return target_id
@@ -530,7 +530,7 @@ def test_system_instructions_carry_this_targets_name_and_platform(engine):
 
     sent_system_prompt = gemini.calls[0]["system_prompt"]
     assert 'Business: "CAFE"' in sent_system_prompt
-    assert "Review platform: Google Maps" in sent_system_prompt
+    assert "Review source: Google Maps" in sent_system_prompt
 
 
 def test_wrong_target_reviews_are_not_supplied_to_the_model(engine):
@@ -874,3 +874,32 @@ def test_insufficient_evidence_is_a_normal_answer_over_api(qa_client, auth_heade
 
     assert response.status_code == 200
     assert response.get_json()["status"] == "insufficient_evidence"
+
+
+def test_imported_analysis_can_answer_from_its_reviews():
+    """S4-002 regression: Q&A works for an imported analysis (platform 'imported').
+
+    Before the fix, build_system_prompt raised on platform 'imported', which surfaced to
+    the user as "Unable to answer that right now." It must now answer normally.
+    """
+    eng = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(eng)
+    try:
+        target_id = make_target(eng, target_id="imp", platform="imported")
+        seed(eng, target_id, [5, 4, 2])
+        gemini = FakeGemini(
+            '{"status": "answered", "answer": "Reviewers like it.", "review_ids": []}'
+        )
+        result = answer_question(
+            eng,
+            gemini,
+            owner_id="user-a",
+            target_id=target_id,
+            payload={"question": "What do people think?"},
+        )
+        assert result["status"] == "answered"
+        assert result["answer"] == "Reviewers like it."
+        # The prompt was built for an imported source and never claims Google Maps.
+        assert "Google Maps" not in gemini.calls[0]["system_prompt"]
+    finally:
+        eng.dispose()

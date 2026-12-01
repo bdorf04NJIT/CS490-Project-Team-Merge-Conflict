@@ -168,7 +168,9 @@ def test_prompt_states_the_general_knowledge_rules(prompt, text):
 
 
 def test_prompt_version_was_bumped_for_the_new_wording():
-    assert PROMPT_VERSION == "5"
+    # Bumped to "6" for S4-002 (imported analyses can build the prompt; rule 5 and the
+    # source line are worded generically when there is no live platform).
+    assert PROMPT_VERSION == "6"
 
 
 # --- 2. The evaluation set itself --------------------------------------------------------
