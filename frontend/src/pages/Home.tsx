@@ -13,8 +13,15 @@ type HomeProps = {
 
 export default function Home({ email, accessToken, busy, onLogout }: HomeProps) {
   const [refreshKey, setRefreshKey] = useState(0)
+  // S3-005: confirms a deletion on the list the user is returned to.
+  const [notice, setNotice] = useState('')
   const { path, navigate } = usePath()
   const targetId = targetIdFromPath(path)
+
+  function openTarget(id: string) {
+    setNotice('')
+    navigate(targetPath(id))
+  }
 
   useEffect(() => {
     if (!targetId) document.title = 'Your targets | ReviewLens AI'
@@ -49,18 +56,30 @@ export default function Home({ email, accessToken, busy, onLogout }: HomeProps) 
             setRefreshKey((n) => n + 1)
             navigate(targetPath(id))
           }}
+          onDeleted={(name) => {
+            setRefreshKey((n) => n + 1)
+            setNotice(`Deleted “${name}”.`)
+            navigate('/')
+          }}
         />
       ) : (
         <div className="mx-auto mt-2 max-w-xl">
-          <TargetList
-            accessToken={accessToken}
-            refreshKey={refreshKey}
-            onOpen={(id) => navigate(targetPath(id))}
-          />
+          {notice && (
+            <p
+              role="status"
+              className="mt-6 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800"
+            >
+              {notice}
+            </p>
+          )}
+          <TargetList accessToken={accessToken} refreshKey={refreshKey} onOpen={openTarget} />
           <CreateTargetForm
             accessToken={accessToken}
-            onCreated={() => setRefreshKey((n) => n + 1)}
-            onOpen={(id) => navigate(targetPath(id))}
+            onCreated={() => {
+              setNotice('')
+              setRefreshKey((n) => n + 1)
+            }}
+            onOpen={openTarget}
           />
         </div>
       )}

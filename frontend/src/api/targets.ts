@@ -207,6 +207,31 @@ export async function saveAsTarget(
   return response.json()
 }
 
+const DELETE_MESSAGES: Record<number, string> = {
+  401: 'Your session has expired. Please sign in again.',
+  404: "This analysis doesn't exist or you don't have access to it.",
+}
+const DELETE_FALLBACK = 'Unable to delete this analysis right now. Please try again.'
+
+// Delete an analysis (S3-005). This is permanent: the backend removes the analysis and
+// its saved reviews, ingestion history, and Q&A history. Save As copies are separate
+// analyses and are not affected. A non-owner gets the same 404 as a missing id.
+export async function deleteTarget(accessToken: string, id: string): Promise<void> {
+  let response: Response
+  try {
+    response = await fetch(`/api/targets/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${accessToken}` },
+    })
+  } catch {
+    throw new TargetError(0, 'Unable to connect. Check your connection and try again.')
+  }
+  // Success is 204 No Content, so there is no body to read.
+  if (!response.ok) {
+    throw new TargetError(response.status, DELETE_MESSAGES[response.status] ?? DELETE_FALLBACK)
+  }
+}
+
 export type Review = {
   id: string
   text: string

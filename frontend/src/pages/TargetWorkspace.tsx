@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import DeleteAnalysis from '../components/DeleteAnalysis'
 import ExportAnalysis from '../components/ExportAnalysis'
 import IngestionStatus from '../components/IngestionStatus'
 import ReviewList from '../components/ReviewList'
@@ -52,6 +53,9 @@ type Props = {
   // S3-003: called with the new analysis after Save As, so the parent can refresh the
   // list and open the copy.
   onSaveAs?: (id: string) => void
+  // S3-005: called with the analysis name after it is permanently deleted, so the parent
+  // can refresh its list and return to it.
+  onDeleted?: (name: string) => void
 }
 type Result = { key: string; targetId: string; target: Workspace | null; error: string }
 type Ingest = {
@@ -67,6 +71,7 @@ export default function TargetWorkspace({
   onSwitch,
   onRenamed,
   onSaveAs,
+  onDeleted,
 }: Props) {
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState<Result | null>(null)
@@ -229,7 +234,7 @@ export default function TargetWorkspace({
         >
           {target.name}
         </h3>
-        {/* Analysis actions. More actions (e.g. Delete) can be added here. */}
+        {/* Analysis actions. Delete (S3-005) is last and styled as destructive. */}
         <div className="flex flex-wrap items-center gap-2" aria-label="Analysis actions">
           <RenameAnalysis
             accessToken={accessToken}
@@ -245,6 +250,12 @@ export default function TargetWorkspace({
           />
           <ExportAnalysis accessToken={accessToken} targetId={targetId} />
           <ExportAnalysis accessToken={accessToken} targetId={targetId} kind="csv" />
+          <DeleteAnalysis
+            accessToken={accessToken}
+            targetId={targetId}
+            targetName={target.name}
+            onDeleted={() => onDeleted?.(target.name)}
+          />
         </div>
       </div>
       <div className="mt-6 grid gap-8 lg:grid-cols-2 lg:gap-10">
