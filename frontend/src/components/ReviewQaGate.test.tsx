@@ -44,16 +44,18 @@ test('a target with no reviews cannot present normal Q&A even after a successful
 })
 
 test('reviews from an earlier successful ingestion allow Q&A after a later failed run', async () => {
-  const fetchMock = vi.fn((url: string) =>
+  const fetchMock = vi.fn((url: string, init?: RequestInit) =>
     Promise.resolve(
       url.endsWith('/summary')
         ? reply(200, ready)
-        : reply(200, {
-            status: 'answered',
-            answer: 'Coffee is popular.',
-            review_ids: [],
-            reviews_considered: 2,
-          }),
+        : init?.method !== 'POST'
+          ? reply(200, { questions: [] })
+          : reply(200, {
+              status: 'answered',
+              answer: 'Coffee is popular.',
+              review_ids: [],
+              reviews_considered: 2,
+            }),
     ),
   )
   vi.stubGlobal('fetch', fetchMock)
@@ -62,7 +64,11 @@ test('reviews from an earlier successful ingestion allow Q&A after a later faile
   await userEvent.type(screen.getByLabelText('Your question'), 'How is the coffee?')
   await userEvent.click(screen.getByRole('button', { name: 'Ask' }))
   expect(await screen.findByText('Coffee is popular.')).toBeTruthy()
-  expect(fetchMock.mock.calls.some(([url]) => url === '/api/targets/a/questions')).toBe(true)
+  expect(
+    fetchMock.mock.calls.some(
+      ([url, init]) => url === '/api/targets/a/questions' && init?.method === 'POST',
+    ),
+  ).toBe(true)
 })
 
 test('a failed summary fetch must not silently enable Q&A', async () => {
@@ -74,10 +80,16 @@ test('a failed summary fetch must not silently enable Q&A', async () => {
 })
 
 test('review availability is rechecked after a new ingestion and never shows stale Q&A', async () => {
-  const fetchMock = vi
-    .fn()
-    .mockResolvedValueOnce(reply(200, ready))
-    .mockResolvedValueOnce(reply(200, zero))
+  // S3-007: target a's open Q&A form also loads its saved history.
+  const fetchMock = vi.fn((url: string) =>
+    Promise.resolve(
+      url === '/api/targets/a/summary'
+        ? reply(200, ready)
+        : url === '/api/targets/b/summary'
+          ? reply(200, zero)
+          : reply(200, { questions: [] }),
+    ),
+  )
   vi.stubGlobal('fetch', fetchMock)
   const view = render(<ReviewQaGate {...BASE} />)
   await screen.findByRole('button', { name: 'Ask' })
@@ -86,6 +98,7 @@ test('review availability is rechecked after a new ingestion and never shows sta
   expect(await screen.findByText(/This target has no saved reviews yet/)).toBeTruthy()
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
     '/api/targets/a/summary',
+    '/api/targets/a/questions',
     '/api/targets/b/summary',
   ])
 })
