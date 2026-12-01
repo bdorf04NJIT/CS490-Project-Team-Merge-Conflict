@@ -40,6 +40,14 @@ describe('TargetWorkspace', () => {
     })
   })
 
+  it('offers the supplied-CSV import control alongside ingestion (S4-001)', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(200, TARGET)))
+    render(<TargetWorkspace accessToken="tok" targetId="t1" onBack={() => {}} />)
+    await screen.findByRole('heading', { name: "Joe's Coffee" })
+    expect(screen.getByRole('button', { name: 'Preview import' })).toBeTruthy()
+    expect(screen.getByLabelText(/Review CSV/)).toBeTruthy()
+  })
+
   it('shows the current ingestion state when one exists', async () => {
     const body = { ...TARGET, latest_ingestion: { status: 'failed' } }
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(200, body)))

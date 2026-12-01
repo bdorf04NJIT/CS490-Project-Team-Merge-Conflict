@@ -119,3 +119,37 @@ def test_unauthenticated_patch_is_rejected(client, auth_header):
     response = client.patch(f"/api/targets/{target_id}", json={"name": "Anon"})
     assert response.status_code == 401
     assert stored(client, target_id) == before
+
+
+def test_user_b_cannot_preview_or_mapped_import_target_a(client, auth_header):
+    # S4-001: preview and mapped import check ownership before reading the upload, so a
+    # non-owner gets 404 and no reviews or runs are recorded.
+    import io
+    import json as _json
+
+    from sqlalchemy import select as _select
+
+    from app.models import IngestionRun, Review
+
+    target_id = make_target(client, auth_header, "user-a")
+    file = {"file": (io.BytesIO(b"review_text,rating\nLeak,5\n"), "reviews.csv")}
+    preview = client.post(
+        f"/api/targets/{target_id}/ingestions/preview",
+        headers=auth_header("user-b"),
+        data=dict(file),
+        content_type="multipart/form-data",
+    )
+    mapped = client.post(
+        f"/api/targets/{target_id}/ingestions/import",
+        headers=auth_header("user-b"),
+        data={
+            "file": (io.BytesIO(b"review_text,rating\nLeak,5\n"), "reviews.csv"),
+            "mapping": _json.dumps({"review_text": "review_text", "rating": "rating"}),
+        },
+        content_type="multipart/form-data",
+    )
+    assert preview.status_code == 404
+    assert mapped.status_code == 404
+    with Session(client.application.extensions["database"]) as session:
+        assert session.scalars(_select(Review)).all() == []
+        assert session.scalars(_select(IngestionRun)).all() == []
