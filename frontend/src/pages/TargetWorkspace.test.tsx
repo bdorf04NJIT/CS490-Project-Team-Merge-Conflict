@@ -58,6 +58,40 @@ describe('TargetWorkspace', () => {
     expect(screen.queryByLabelText(/Review CSV/)).toBeNull()
   })
 
+  it('an imported analysis with no reviews invites a first import (S4-002)', async () => {
+    const imported = { ...TARGET, kind: 'imported', platform: 'imported', source_url: null }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(200, imported)))
+    render(<TargetWorkspace accessToken="tok" targetId="t1" onBack={() => {}} />)
+    await screen.findByRole('heading', { name: "Joe's Coffee" })
+    expect(screen.getByRole('heading', { name: 'Add reviews' })).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Import more reviews' })).toBeNull()
+  })
+
+  it('an imported analysis with reviews offers importing more, not a refresh (S4-002)', async () => {
+    const imported = {
+      ...TARGET,
+      kind: 'imported',
+      platform: 'imported',
+      source_url: null,
+      review_count: 10,
+      latest_ingestion: { status: 'succeeded' },
+    }
+    const fetchMock = vi.fn((url: string) =>
+      Promise.resolve(
+        url.endsWith('/summary') || url.endsWith('/reviews')
+          ? reply(200, url.endsWith('/reviews') ? { reviews: [] } : {})
+          : reply(200, imported),
+      ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    render(<TargetWorkspace accessToken="tok" targetId="t1" onBack={() => {}} />)
+    await screen.findByRole('heading', { name: "Joe's Coffee" })
+    expect(screen.getByRole('heading', { name: 'Import more reviews' })).toBeTruthy()
+    // "Refresh reviews" is Google-Maps-only wording and must not appear here.
+    expect(screen.queryByRole('button', { name: 'Refresh reviews' })).toBeNull()
+    expect(screen.queryByText(/Refresh reviews/)).toBeNull()
+  })
+
   it('hides live ingestion for an imported analysis and shows only CSV import (S4-002)', async () => {
     const imported = {
       ...TARGET,

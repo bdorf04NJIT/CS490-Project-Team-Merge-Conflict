@@ -307,10 +307,12 @@ export default function TargetWorkspace({
             {isImported ? (
               <>
                 <h4 id="ingest-heading" className="font-semibold text-slate-900">
-                  Add reviews
+                  {isRefresh ? 'Import more reviews' : 'Add reviews'}
                 </h4>
                 <p className="mt-1 text-sm text-slate-500">
-                  This analysis takes reviews from CSV uploads. Import a CSV below.
+                  {isRefresh
+                    ? `This analysis has ${plural(reviewCount, 'review')} from CSV uploads. Import another CSV to add more; new rows are added and duplicates are skipped.`
+                    : 'This analysis takes reviews from CSV uploads. Import a CSV below.'}
                 </p>
               </>
             ) : (
