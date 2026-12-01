@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'react'
 import type { FormEvent } from 'react'
 import { askQuestion, getQaHistory, TargetError } from '../api/targets'
 import type { QaAnswer } from '../api/targets'
+import ClearQaHistory from './ClearQaHistory'
 import MatchingReviews from './MatchingReviews'
 import SupportingEvidence from './SupportingEvidence'
 
@@ -53,6 +54,8 @@ function ReviewQaForContext({ accessToken, targetId, targetName }: Props) {
   const [error, setError] = useState('')
   const [history, setHistory] = useState<HistoryLoad>({ status: 'loading' })
   const [retry, setRetry] = useState(0)
+  // S3-008: confirmation shown after the history is cleared.
+  const [notice, setNotice] = useState('')
 
   useEffect(() => {
     // Ignore a response that arrives after this target/session is gone or retried.
@@ -85,6 +88,7 @@ function ReviewQaForContext({ accessToken, targetId, targetName }: Props) {
     const trimmed = question.trim()
     if (!trimmed || asking) return
     setError('')
+    setNotice('')
     setAsking(true)
     try {
       const result = await askQuestion(accessToken, targetId, trimmed)
@@ -116,9 +120,24 @@ function ReviewQaForContext({ accessToken, targetId, targetName }: Props) {
 
   return (
     <section aria-labelledby="qa-heading" className="mt-6 border-t border-slate-200 pt-5">
-      <h4 id="qa-heading" className="font-semibold text-slate-900">
-        Ask about these reviews
-      </h4>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 id="qa-heading" className="font-semibold text-slate-900">
+          Ask about these reviews
+        </h4>
+        {/* S3-008: only offered when there is saved history and no question in flight. */}
+        {history.status === 'ready' && items.length > 0 && !asking && (
+          <ClearQaHistory
+            accessToken={accessToken}
+            targetId={targetId}
+            targetName={targetName}
+            onCleared={() => {
+              setHistory({ status: 'ready', items: [] })
+              setAsked([])
+              setNotice('Q&A history cleared. The saved reviews and summary are unchanged.')
+            }}
+          />
+        )}
+      </div>
       <p id="qa-help" className="mt-1 text-sm text-slate-600">
         Ask a natural-language question. ReviewLens answers only from the reviews ingested for{' '}
         {targetName ? (
@@ -143,6 +162,12 @@ function ReviewQaForContext({ accessToken, targetId, targetName }: Props) {
             Retry loading earlier questions
           </button>
         </div>
+      )}
+
+      {notice && (
+        <p role="status" className="mt-3 text-sm text-slate-600">
+          {notice}
+        </p>
       )}
 
       {items.length > 0 && (
