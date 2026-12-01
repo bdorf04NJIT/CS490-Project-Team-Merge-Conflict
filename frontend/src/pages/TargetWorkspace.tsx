@@ -225,7 +225,12 @@ export default function TargetWorkspace({
       <div className="flex flex-wrap items-center justify-between gap-3">
         {backLink}
         {onSwitch && (
-          <TargetSwitcher accessToken={accessToken} activeId={targetId} onSwitch={onSwitch} />
+          <TargetSwitcher
+            accessToken={accessToken}
+            activeId={targetId}
+            activeName={target.name}
+            onSwitch={onSwitch}
+          />
         )}
       </div>
       <p className="mt-4 text-xs font-semibold tracking-wide text-indigo-600 uppercase">

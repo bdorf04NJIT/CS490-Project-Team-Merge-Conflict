@@ -62,3 +62,29 @@ test('renders nothing when the request never arrives', async () => {
   await new Promise((r) => setTimeout(r, 0))
   expect(screen.queryByLabelText('Switch target')).toBeNull()
 })
+
+test('reloads the list when the active target is renamed', async () => {
+  const renamed = [{ ...TARGETS[0], name: 'Battery Barn Newark' }, TARGETS[1]]
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(reply(200, { targets: TARGETS }))
+    .mockResolvedValueOnce(reply(200, { targets: renamed }))
+  vi.stubGlobal('fetch', fetchMock)
+  const { rerender } = render(
+    <TargetSwitcher accessToken="tok" activeId="a" activeName="Battery Barn" onSwitch={() => {}} />,
+  )
+  await screen.findByRole('option', { name: 'Battery Barn' })
+
+  rerender(
+    <TargetSwitcher
+      accessToken="tok"
+      activeId="a"
+      activeName="Battery Barn Newark"
+      onSwitch={() => {}}
+    />,
+  )
+
+  expect(await screen.findByRole('option', { name: 'Battery Barn Newark' })).toBeTruthy()
+  expect(screen.queryByRole('option', { name: 'Battery Barn' })).toBeNull()
+  expect(fetchMock).toHaveBeenCalledTimes(2)
+})
