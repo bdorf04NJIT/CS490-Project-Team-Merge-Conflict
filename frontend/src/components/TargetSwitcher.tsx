@@ -2,9 +2,16 @@ import { useEffect, useState } from 'react'
 import { listTargets } from '../api/targets'
 import type { AnalysisTarget } from '../api/targets'
 
-type Props = { accessToken: string; activeId: string; onSwitch: (id: string) => void }
+type Props = {
+  accessToken: string
+  activeId: string
+  onSwitch: (id: string) => void
+  // The active analysis's current name. When it changes (a rename), the list is
+  // reloaded so the switcher shows the new name.
+  activeName?: string
+}
 
-export default function TargetSwitcher({ accessToken, activeId, onSwitch }: Props) {
+export default function TargetSwitcher({ accessToken, activeId, onSwitch, activeName }: Props) {
   const [targets, setTargets] = useState<AnalysisTarget[] | null>(null)
 
   useEffect(() => {
@@ -19,7 +26,7 @@ export default function TargetSwitcher({ accessToken, activeId, onSwitch }: Prop
     return () => {
       cancelled = true
     }
-  }, [accessToken])
+  }, [accessToken, activeName])
 
   if (!targets || targets.length < 2 || !targets.some((t) => t.id === activeId)) return null
 
